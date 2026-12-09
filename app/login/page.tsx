@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { apiFetch } from "@/lib/api";
@@ -8,28 +8,30 @@ import { Lock } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [hasAdmin, setHasAdmin] = useState<boolean | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [form, setForm] = useState({
+    companyName: "",
+    name: "",
+    email: "",
+    password: "",
+    planTier: "STARTER",
+  });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    apiFetch("/api/auth/has-admin").then((d) => setHasAdmin(d.hasAdmin));
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
-    const endpoint = hasAdmin ? "/api/auth/login" : "/api/auth/setup-admin";
+    const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register-tenant";
     const res = await apiFetch(endpoint, {
       method: "POST",
       body: JSON.stringify(form),
     });
     setLoading(false);
     if (res.token) {
-      localStorage.setItem("RMS_token", res.token);
-      localStorage.setItem("RMS_user", JSON.stringify(res.user));
+      localStorage.setItem("rms_token", res.token);
+      localStorage.setItem("rms_user", JSON.stringify(res.user));
       router.push("/dashboard");
     } else {
       setError(res.error || "Authentication failed");
@@ -39,18 +41,39 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar />
-      <main className="max-w-md mx-auto px-4 py-16">
+      <main className="max-w-md mx-auto px-4 py-14">
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 md:p-8">
-          <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-4">
+          <div className="flex gap-2 mb-6 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setMode("login")}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
+                mode === "login" ? "bg-emerald-500 text-slate-950" : "text-slate-400"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("register")}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
+                mode === "register" ? "bg-emerald-500 text-slate-950" : "text-slate-400"
+              }`}
+            >
+              Register ISP Workspace
+            </button>
+          </div>
+
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">
             <Lock className="w-5 h-5" />
           </div>
-          <h1 className="text-2xl font-bold text-white">
-            {hasAdmin === false ? "Create Full Admin Account" : "Admin Workspace Sign In"}
+          <h1 className="text-xl font-bold text-white">
+            {mode === "login" ? "ISP Admin Sign In" : "Create ISP SaaS Account"}
           </h1>
-          <p className="text-slate-400 text-xs mt-1 mb-6">
-            {hasAdmin === false
-              ? "Initial system setup: Gumawa ng unang Full Admin account."
-              : "Mag-sign in gamit ang iyong Admin o Branch Staff account."}
+          <p className="text-slate-400 text-xs mt-1 mb-5">
+            {mode === "login"
+              ? "Mag-sign in sa iyong ISP Billing & MikroTik workspace."
+              : "Gumawa ng sariling isolated workspace para sa iyong ISP."}
           </p>
 
           {error && (
@@ -59,15 +82,35 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            {hasAdmin === false && (
-              <input
-                required
-                placeholder="Full Name (e.g. Howard Ramos)"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
-              />
+          <form onSubmit={handleSubmit} className="space-y-3">
+            {mode === "register" && (
+              <>
+                <input
+                  required
+                  placeholder="ISP / Company Name (e.g. RMS Fiber Net)"
+                  value={form.companyName}
+                  onChange={(e) => setForm({ ...form, companyName: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
+                />
+                <input
+                  required
+                  placeholder="Owner Full Name"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
+                />
+                <select
+                  value={form.planTier}
+                  onChange={(e) => setForm({ ...form, planTier: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
+                >
+                  <option value="STARTER">Starter — ₱143.41/mo (100 subs, 1 MikroTik)</option>
+                  <option value="BASIC">Basic — ₱284.15/mo (500 subs, 3 MikroTik)</option>
+                  <option value="BUSINESS">Business — ₱562.96/mo (1,000 subs, 5 MikroTik)</option>
+                  <option value="PRO">Pro — ₱836.41/mo (2,000 subs, 8 MikroTik)</option>
+                  <option value="ENTERPRISE">Enterprise — ₱1,380.59/mo (5,000 subs, 10 MikroTik)</option>
+                </select>
+              </>
             )}
             <input
               required
@@ -90,11 +133,7 @@ export default function LoginPage() {
               type="submit"
               className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm"
             >
-              {loading
-                ? "Please wait..."
-                : hasAdmin === false
-                ? "Create Admin & Enter Dashboard"
-                : "Sign In"}
+              {loading ? "Please wait..." : mode === "login" ? "Sign In" : "Create ISP Workspace"}
             </button>
           </form>
         </div>
