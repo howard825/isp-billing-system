@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Terminal, Package, Network } from "lucide-react";
+import { Terminal, Package, Network, Pencil, Trash2 } from "lucide-react";
 
 export default function NetworkOpsPage() {
   const [branches, setBranches] = useState<any[]>([]);
@@ -12,6 +12,7 @@ export default function NetworkOpsPage() {
   const [testData, setTestData] = useState<Record<string, any>>({});
   const [secretsData, setSecretsData] = useState<Record<string, any[]>>({});
 
+  const [editingRouterId, setEditingRouterId] = useState<string | null>(null);
   const [routerForm, setRouterForm] = useState({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
   const [invForm, setInvForm] = useState({ branchId: "", itemName: "", category: "ONU/Modem", quantity: "", unit: "pcs" });
   const [ponForm, setPonForm] = useState({ branchId: "", name: "", type: "NAP Box", portsTotal: "8", portsUsed: "0", coordinates: "" });
@@ -33,6 +34,47 @@ export default function NetworkOpsPage() {
     loadAll();
   }, []);
 
+  const startEditRouter = (r: any) => {
+    setEditingRouterId(r.id);
+    setRouterForm({
+      name: r.name,
+      ipAddress: r.ipAddress,
+      apiPort: String(r.apiPort || 8728),
+      username: r.username,
+      password: "",
+      branchId: r.branchId,
+    });
+  };
+
+  const cancelEditRouter = () => {
+    setEditingRouterId(null);
+    setRouterForm({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
+  };
+
+  const handleSaveRouter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingRouterId) {
+      await apiFetch(`/api/routers/${editingRouterId}`, {
+        method: "PUT",
+        body: JSON.stringify(routerForm),
+      });
+    } else {
+      await apiFetch("/api/routers", {
+        method: "POST",
+        body: JSON.stringify(routerForm),
+      });
+    }
+    cancelEditRouter();
+    loadAll();
+  };
+
+  const handleDeleteRouter = async (id: string, name: string) => {
+    if (!confirm(`Delete router "${name}"?`)) return;
+    const res = await apiFetch(`/api/routers/${id}`, { method: "DELETE" });
+    if (res.error) alert(res.error);
+    else loadAll();
+  };
+
   const testRouter = async (id: string) => {
     setTestData((p) => ({ ...p, [id]: { loading: true } }));
     const res = await apiFetch(`/api/routers/${id}/status`);
@@ -50,15 +92,19 @@ export default function NetworkOpsPage() {
       {/* SECTION 1: MIKROTIK ROUTERS & LIVE INTERFACES */}
       <div className="grid md:grid-cols-3 gap-6">
         <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await apiFetch("/api/routers", { method: "POST", body: JSON.stringify(routerForm) });
-            setRouterForm({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
-            loadAll();
-          }}
+          onSubmit={handleSaveRouter}
           className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 h-fit"
         >
-          <h3 className="font-bold text-white text-sm">Add MikroTik Router</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white text-sm">
+              {editingRouterId ? "Edit MikroTik Router" : "Add MikroTik Router"}
+            </h3>
+            {editingRouterId && (
+              <button type="button" onClick={cancelEditRouter} className="text-xs text-slate-400 hover:text-white">
+                Cancel
+              </button>
+            )}
+          </div>
           <input
             required
             placeholder="Router Name"
@@ -69,7 +115,7 @@ export default function NetworkOpsPage() {
           <div className="grid grid-cols-3 gap-2">
             <input
               required
-              placeholder="IP Address"
+              placeholder="IP Address (e.g. 192.168.89.9)"
               value={routerForm.ipAddress}
               onChange={(e) => setRouterForm({ ...routerForm, ipAddress: e.target.value })}
               className="col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
@@ -90,9 +136,9 @@ export default function NetworkOpsPage() {
             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
           />
           <input
-            required
+            required={!editingRouterId}
             type="password"
-            placeholder="API Password"
+            placeholder={editingRouterId ? "New Password (leave blank to keep)" : "API Password"}
             value={routerForm.password}
             onChange={(e) => setRouterForm({ ...routerForm, password: e.target.value })}
             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
@@ -111,7 +157,7 @@ export default function NetworkOpsPage() {
             ))}
           </select>
           <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
-            Bind Router
+            {editingRouterId ? "Update Router" : "Bind Router"}
           </button>
         </form>
 
@@ -128,7 +174,7 @@ export default function NetworkOpsPage() {
                       {r.ipAddress}:{r.apiPort} • {r.branch?.name}
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => testRouter(r.id)}
                       className="px-3 py-1.5 rounded-lg bg-blue-600 text-xs font-semibold flex items-center gap-1"
@@ -141,6 +187,20 @@ export default function NetworkOpsPage() {
                     >
                       Backup / Read Secrets
                     </button>
+                    <button
+                      onClick={() => startEditRouter(r)}
+                      title="Edit Router"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteRouter(r.id, r.name)}
+                      title="Delete Router"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-400 text-slate-300"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -149,7 +209,7 @@ export default function NetworkOpsPage() {
                     <p className={st.online ? "text-emerald-400 font-bold" : "text-rose-400"}>
                       {st.online
                         ? `ONLINE • Active PPPoE: ${st.activeSessionsCount} • CPU: ${st.cpuLoad}% • Uptime: ${st.uptime}`
-                        : `OFFLINE • ${st.error}`}
+                        : `OFFLINE • ${st.error || "Check IP, API port 8728, or firewall rules"}`}
                     </p>
                     {st.interfaces && (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
@@ -191,7 +251,6 @@ export default function NetworkOpsPage() {
 
       {/* SECTION 2: INVENTORY & PON COVERAGE */}
       <div className="grid md:grid-cols-2 gap-6">
-        {/* Inventory */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
           <h3 className="font-bold text-white text-sm flex items-center gap-2">
             <Package className="w-4 h-4 text-emerald-400" /> Branch Equipment Inventory
@@ -260,7 +319,6 @@ export default function NetworkOpsPage() {
           </div>
         </div>
 
-        {/* PON Management & Map Pins */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
           <h3 className="font-bold text-white text-sm flex items-center gap-2">
             <Network className="w-4 h-4 text-blue-400" /> PON Management & NAP Coverage
