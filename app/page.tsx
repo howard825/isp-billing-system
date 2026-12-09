@@ -52,7 +52,7 @@ export default function LandingPage() {
         >
           <input
             type="text"
-            placeholder="Enter Account Number (e.g. MCFG-0001)"
+            placeholder="Enter Account Number (e.g. RMS-0001)"
             value={accountNo}
             onChange={(e) => setAccountNo(e.target.value)}
             className="flex-1 px-4 py-3.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
@@ -174,7 +174,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Pricing Tiers Section (MCFG Replica) */}
+      {/* Pricing Tiers Section (RMS Replica) */}
       <section className="max-w-7xl mx-auto px-4 py-16 border-t border-slate-900">
         <div className="text-center mb-12">
           <h2 className="text-3xl font-bold text-white">Simple Monthly Pricing</h2>

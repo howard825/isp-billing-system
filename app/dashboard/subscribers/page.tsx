@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Plus, Search, Power, UserCheck } from "lucide-react";
+import { Plus, Search, Power, UserCheck, Pencil, Trash2 } from "lucide-react";
 
 export default function SubscribersPage() {
   const [subscribers, setSubscribers] = useState<any[]>([]);
@@ -12,8 +12,9 @@ export default function SubscribersPage() {
   const [routers, setRouters] = useState<any[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
+  const emptyForm = {
     accountNumber: "",
     fullName: "",
     nickname: "",
@@ -27,7 +28,9 @@ export default function SubscribersPage() {
     branchId: "",
     planId: "",
     routerId: "",
-  });
+  };
+
+  const [form, setForm] = useState(emptyForm);
 
   const loadAll = async () => {
     const [subs, apps, br, pl, rt] = await Promise.all([
@@ -48,33 +51,56 @@ export default function SubscribersPage() {
     loadAll();
   }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const startEdit = (s: any) => {
+    setEditingId(s.id);
+    setForm({
+      accountNumber: s.accountNumber || "",
+      fullName: s.fullName || "",
+      nickname: s.nickname || "",
+      phone: s.phone || "",
+      address: s.address || "",
+      coordinates: s.coordinates || "",
+      connectionType: s.connectionType || "PPPoE",
+      pppoeUsername: s.pppoeUsername || "",
+      pppoePassword: s.pppoePassword || "",
+      billingDay: String(s.billingDay || 15),
+      branchId: s.branchId || "",
+      planId: s.planId || "",
+      routerId: s.routerId || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setForm(emptyForm);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const res = await apiFetch("/api/subscribers", {
-      method: "POST",
+    const endpoint = editingId ? `/api/subscribers/${editingId}` : "/api/subscribers";
+    const method = editingId ? "PUT" : "POST";
+
+    const res = await apiFetch(endpoint, {
+      method,
       body: JSON.stringify({ ...form, billingDay: Number(form.billingDay) }),
     });
+
     setLoading(false);
-    if (res.error) alert(res.error);
-    else {
-      setForm({
-        accountNumber: "",
-        fullName: "",
-        nickname: "",
-        phone: "",
-        address: "",
-        coordinates: "",
-        connectionType: "PPPoE",
-        pppoeUsername: "",
-        pppoePassword: "",
-        billingDay: "15",
-        branchId: "",
-        planId: "",
-        routerId: "",
-      });
+    if (res.error) {
+      alert(res.error);
+    } else {
+      cancelEdit();
       loadAll();
     }
+  };
+
+  const handleDelete = async (id: string, name: string) => {
+    if (!confirm(`Delete subscriber "${name}" from database?`)) return;
+    const res = await apiFetch(`/api/subscribers/${id}`, { method: "DELETE" });
+    if (res.error) alert(res.error);
+    else loadAll();
   };
 
   const toggleStatus = async (id: string, current: string) => {
@@ -88,6 +114,7 @@ export default function SubscribersPage() {
   };
 
   const prefillFromApplication = (app: any) => {
+    setEditingId(null);
     setForm((prev) => ({
       ...prev,
       fullName: app.fullName,
@@ -149,17 +176,35 @@ export default function SubscribersPage() {
       )}
 
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Add Subscriber Form */}
+        {/* Add / Edit Subscriber Form */}
         <form
-          onSubmit={handleCreate}
-          className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 h-fit"
+          onSubmit={handleSubmit}
+          className={`bg-slate-900 border rounded-2xl p-5 space-y-3 h-fit ${
+            editingId ? "border-amber-500/60" : "border-slate-800"
+          }`}
         >
-          <h3 className="font-bold text-white text-sm flex items-center gap-2">
-            <Plus className="w-4 h-4 text-emerald-400" /> Register Subscriber
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              {editingId ? (
+                <>
+                  <Pencil className="w-4 h-4 text-amber-400" /> Edit Subscriber & Due Date
+                </>
+              ) : (
+                <>
+                  <Plus className="w-4 h-4 text-emerald-400" /> Register Subscriber
+                </>
+              )}
+            </h3>
+            {editingId && (
+              <button type="button" onClick={cancelEdit} className="text-xs text-slate-400 hover:text-white">
+                Cancel
+              </button>
+            )}
+          </div>
+
           <input
             required
-            placeholder="Account Number (e.g. MCFG-0001)"
+            placeholder="Account Number (e.g. RMS-0001)"
             value={form.accountNumber}
             onChange={(e) => setForm({ ...form, accountNumber: e.target.value })}
             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
@@ -178,23 +223,31 @@ export default function SubscribersPage() {
             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
           />
           <div className="grid grid-cols-2 gap-2">
-            <input
-              required
-              placeholder="Phone"
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-            />
-            <input
-              required
-              type="number"
-              min="1"
-              max="31"
-              placeholder="Due Day (1-31)"
-              value={form.billingDay}
-              onChange={(e) => setForm({ ...form, billingDay: e.target.value })}
-              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-            />
+            <div>
+              <label className="text-[10px] text-slate-400 uppercase block mb-1">Phone</label>
+              <input
+                required
+                placeholder="Phone"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] text-emerald-400 uppercase font-semibold block mb-1">
+                Due Day (1–31)
+              </label>
+              <input
+                required
+                type="number"
+                min="1"
+                max="31"
+                placeholder="Due Day (1-31)"
+                value={form.billingDay}
+                onChange={(e) => setForm({ ...form, billingDay: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-bold text-emerald-300"
+              />
+            </div>
           </div>
           <input
             required
@@ -267,9 +320,17 @@ export default function SubscribersPage() {
           <button
             disabled={loading}
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+            className={`w-full py-2.5 rounded-xl font-bold text-sm ${
+              editingId
+                ? "bg-amber-400 hover:bg-amber-500 text-slate-950"
+                : "bg-emerald-500 hover:bg-emerald-600 text-slate-950"
+            }`}
           >
-            {loading ? "Syncing to MikroTik..." : "Save & Create PPPoE Secret"}
+            {loading
+              ? "Syncing to MikroTik..."
+              : editingId
+              ? "Update Subscriber & Sync"
+              : "Save & Create PPPoE Secret"}
           </button>
         </form>
 
@@ -292,19 +353,19 @@ export default function SubscribersPage() {
                   <th className="py-3 px-2">Client</th>
                   <th className="py-3 px-2">PPPoE / Plan</th>
                   <th className="py-3 px-2">Status</th>
-                  <th className="py-3 px-2 text-right">MikroTik Control</th>
+                  <th className="py-3 px-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {filtered.map((s) => (
-                  <tr key={s.id}>
+                  <tr key={s.id} className={editingId === s.id ? "bg-amber-500/10" : ""}>
                     <td className="py-3 px-2">
                       <p className="font-semibold text-white">
                         {s.fullName}{" "}
                         {s.nickname && <span className="text-xs text-emerald-400">({s.nickname})</span>}
                       </p>
                       <p className="text-xs text-slate-400">
-                        {s.accountNumber} • Due: {s.billingDay}th
+                        {s.accountNumber} • <span className="text-emerald-400 font-semibold">Due: {s.billingDay}th</span>
                       </p>
                     </td>
                     <td className="py-3 px-2">
@@ -323,17 +384,33 @@ export default function SubscribersPage() {
                       </span>
                     </td>
                     <td className="py-3 px-2 text-right">
-                      <button
-                        onClick={() => toggleStatus(s.id, s.status)}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 ${
-                          s.status === "ACTIVE"
-                            ? "bg-rose-500/20 text-rose-400"
-                            : "bg-emerald-500/20 text-emerald-400"
-                        }`}
-                      >
-                        <Power className="w-3 h-3" />
-                        {s.status === "ACTIVE" ? "Cut Off" : "Reconnect"}
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          onClick={() => startEdit(s)}
+                          title="Edit Subscriber / Due Date"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => toggleStatus(s.id, s.status)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 ${
+                            s.status === "ACTIVE"
+                              ? "bg-rose-500/20 text-rose-400"
+                              : "bg-emerald-500/20 text-emerald-400"
+                          }`}
+                        >
+                          <Power className="w-3 h-3" />
+                          {s.status === "ACTIVE" ? "Cut Off" : "Reconnect"}
+                        </button>
+                        <button
+                          onClick={() => handleDelete(s.id, s.fullName)}
+                          title="Delete Subscriber"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-400 text-slate-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

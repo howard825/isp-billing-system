@@ -28,8 +28,8 @@ export default function LoginPage() {
     });
     setLoading(false);
     if (res.token) {
-      localStorage.setItem("mcfg_token", res.token);
-      localStorage.setItem("mcfg_user", JSON.stringify(res.user));
+      localStorage.setItem("RMS_token", res.token);
+      localStorage.setItem("RMS_user", JSON.stringify(res.user));
       router.push("/dashboard");
     } else {
       setError(res.error || "Authentication failed");

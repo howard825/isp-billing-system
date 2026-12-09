@@ -19,8 +19,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [user, setUser] = useState<any>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem("mcfg_token");
-    const savedUser = localStorage.getItem("mcfg_user");
+    const token = localStorage.getItem("RMS_token");
+    const savedUser = localStorage.getItem("RMS_user");
     if (!token || !savedUser) {
       router.push("/login");
     } else {
@@ -29,8 +29,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [router]);
 
   const handleLogout = () => {
-    localStorage.removeItem("mcfg_token");
-    localStorage.removeItem("mcfg_user");
+    localStorage.removeItem("RMS_token");
+    localStorage.removeItem("RMS_user");
     router.push("/login");
   };
 

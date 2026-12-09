@@ -25,7 +25,7 @@ export default function Navbar() {
             <Wifi className="w-5 h-5" />
           </div>
           <span className="font-bold text-lg tracking-tight text-white">
-            MCFG <span className="text-emerald-400">BILLING</span>
+            RMS <span className="text-emerald-400">BILLING</span>
           </span>
         </Link>
 

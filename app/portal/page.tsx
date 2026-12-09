@@ -101,7 +101,7 @@ function PortalContent() {
         >
           <input
             required
-            placeholder="Enter Account Number (e.g. MCFG-0001)"
+            placeholder="Enter Account Number (e.g. RMS-0001)"
             value={accountNo}
             onChange={(e) => setAccountNo(e.target.value)}
             className="flex-1 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
