@@ -1,0 +1,354 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api";
+import { Terminal, Package, Network } from "lucide-react";
+
+export default function NetworkOpsPage() {
+  const [branches, setBranches] = useState<any[]>([]);
+  const [routers, setRouters] = useState<any[]>([]);
+  const [inventory, setInventory] = useState<any[]>([]);
+  const [ponNodes, setPonNodes] = useState<any[]>([]);
+  const [testData, setTestData] = useState<Record<string, any>>({});
+  const [secretsData, setSecretsData] = useState<Record<string, any[]>>({});
+
+  const [routerForm, setRouterForm] = useState({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
+  const [invForm, setInvForm] = useState({ branchId: "", itemName: "", category: "ONU/Modem", quantity: "", unit: "pcs" });
+  const [ponForm, setPonForm] = useState({ branchId: "", name: "", type: "NAP Box", portsTotal: "8", portsUsed: "0", coordinates: "" });
+
+  const loadAll = async () => {
+    const [br, rt, inv, pon] = await Promise.all([
+      apiFetch("/api/branches"),
+      apiFetch("/api/routers"),
+      apiFetch("/api/inventory"),
+      apiFetch("/api/pon"),
+    ]);
+    if (Array.isArray(br)) setBranches(br);
+    if (Array.isArray(rt)) setRouters(rt);
+    if (Array.isArray(inv)) setInventory(inv);
+    if (Array.isArray(pon)) setPonNodes(pon);
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const testRouter = async (id: string) => {
+    setTestData((p) => ({ ...p, [id]: { loading: true } }));
+    const res = await apiFetch(`/api/routers/${id}/status`);
+    setTestData((p) => ({ ...p, [id]: res }));
+  };
+
+  const pullSecrets = async (id: string) => {
+    const res = await apiFetch(`/api/routers/${id}/secrets`);
+    if (Array.isArray(res)) setSecretsData((p) => ({ ...p, [id]: res }));
+    else alert(res.error);
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* SECTION 1: MIKROTIK ROUTERS & LIVE INTERFACES */}
+      <div className="grid md:grid-cols-3 gap-6">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await apiFetch("/api/routers", { method: "POST", body: JSON.stringify(routerForm) });
+            setRouterForm({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
+            loadAll();
+          }}
+          className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 h-fit"
+        >
+          <h3 className="font-bold text-white text-sm">Add MikroTik Router</h3>
+          <input
+            required
+            placeholder="Router Name"
+            value={routerForm.name}
+            onChange={(e) => setRouterForm({ ...routerForm, name: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <input
+              required
+              placeholder="IP Address"
+              value={routerForm.ipAddress}
+              onChange={(e) => setRouterForm({ ...routerForm, ipAddress: e.target.value })}
+              className="col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <input
+              required
+              placeholder="Port"
+              value={routerForm.apiPort}
+              onChange={(e) => setRouterForm({ ...routerForm, apiPort: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+          </div>
+          <input
+            required
+            placeholder="API Username"
+            value={routerForm.username}
+            onChange={(e) => setRouterForm({ ...routerForm, username: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+          />
+          <input
+            required
+            type="password"
+            placeholder="API Password"
+            value={routerForm.password}
+            onChange={(e) => setRouterForm({ ...routerForm, password: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+          />
+          <select
+            required
+            value={routerForm.branchId}
+            onChange={(e) => setRouterForm({ ...routerForm, branchId: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+          >
+            <option value="">Assign Branch</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
+            Bind Router
+          </button>
+        </form>
+
+        <div className="md:col-span-2 space-y-4">
+          {routers.map((r) => {
+            const st = testData[r.id];
+            const sec = secretsData[r.id];
+            return (
+              <div key={r.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <h4 className="font-bold text-white">{r.name}</h4>
+                    <p className="text-xs text-slate-400 font-mono">
+                      {r.ipAddress}:{r.apiPort} • {r.branch?.name}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => testRouter(r.id)}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Terminal className="w-3.5 h-3.5" /> Live Status & Traffic
+                    </button>
+                    <button
+                      onClick={() => pullSecrets(r.id)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+                    >
+                      Backup / Read Secrets
+                    </button>
+                  </div>
+                </div>
+
+                {st && !st.loading && (
+                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-2">
+                    <p className={st.online ? "text-emerald-400 font-bold" : "text-rose-400"}>
+                      {st.online
+                        ? `ONLINE • Active PPPoE: ${st.activeSessionsCount} • CPU: ${st.cpuLoad}% • Uptime: ${st.uptime}`
+                        : `OFFLINE • ${st.error}`}
+                    </p>
+                    {st.interfaces && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        {st.interfaces.map((iface: any) => (
+                          <div key={iface.name} className="p-2 rounded bg-slate-900 border border-slate-800 font-mono">
+                            <p className="text-white font-bold">{iface.name}</p>
+                            <p className="text-[10px] text-slate-400">
+                              RX: {(Number(iface.rxByte) / 1048576).toFixed(1)} MB
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              TX: {(Number(iface.txByte) / 1048576).toFixed(1)} MB
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {sec && (
+                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                    <p className="font-bold text-emerald-400 mb-1">
+                      Backed Up {sec.length} PPPoE Secrets from Router:
+                    </p>
+                    <div className="max-h-32 overflow-y-auto font-mono text-slate-300 space-y-1">
+                      {sec.map((s: any, idx: number) => (
+                        <div key={idx}>
+                          {s.name} (Profile: {s.profile})
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* SECTION 2: INVENTORY & PON COVERAGE */}
+      <div className="grid md:grid-cols-2 gap-6">
+        {/* Inventory */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white text-sm flex items-center gap-2">
+            <Package className="w-4 h-4 text-emerald-400" /> Branch Equipment Inventory
+          </h3>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await apiFetch("/api/inventory", { method: "POST", body: JSON.stringify(invForm) });
+              setInvForm({ branchId: "", itemName: "", category: "ONU/Modem", quantity: "", unit: "pcs" });
+              loadAll();
+            }}
+            className="grid grid-cols-2 gap-2"
+          >
+            <select
+              required
+              value={invForm.branchId}
+              onChange={(e) => setInvForm({ ...invForm, branchId: e.target.value })}
+              className="col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            >
+              <option value="">Select Branch</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              placeholder="Item Name (e.g. XPON Dual Band ONU)"
+              value={invForm.itemName}
+              onChange={(e) => setInvForm({ ...invForm, itemName: e.target.value })}
+              className="col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <input
+              required
+              type="number"
+              placeholder="Quantity"
+              value={invForm.quantity}
+              onChange={(e) => setInvForm({ ...invForm, quantity: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <input
+              required
+              placeholder="Unit (pcs / meters)"
+              value={invForm.unit}
+              onChange={(e) => setInvForm({ ...invForm, unit: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <button type="submit" className="col-span-2 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
+              + Add Stock
+            </button>
+          </form>
+
+          <div className="space-y-2">
+            {inventory.map((i) => (
+              <div key={i.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between text-xs">
+                <div>
+                  <p className="font-bold text-white">{i.itemName}</p>
+                  <p className="text-slate-400">{i.branch?.name}</p>
+                </div>
+                <span className="font-bold text-emerald-400">
+                  {i.quantity} {i.unit}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* PON Management & Map Pins */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white text-sm flex items-center gap-2">
+            <Network className="w-4 h-4 text-blue-400" /> PON Management & NAP Coverage
+          </h3>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await apiFetch("/api/pon", { method: "POST", body: JSON.stringify(ponForm) });
+              setPonForm({ branchId: "", name: "", type: "NAP Box", portsTotal: "8", portsUsed: "0", coordinates: "" });
+              loadAll();
+            }}
+            className="grid grid-cols-2 gap-2"
+          >
+            <select
+              required
+              value={ponForm.branchId}
+              onChange={(e) => setPonForm({ ...ponForm, branchId: e.target.value })}
+              className="col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            >
+              <option value="">Select Branch</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              placeholder="Node Name (e.g. NAP-04 Centro)"
+              value={ponForm.name}
+              onChange={(e) => setPonForm({ ...ponForm, name: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <select
+              value={ponForm.type}
+              onChange={(e) => setPonForm({ ...ponForm, type: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            >
+              <option value="NAP Box">NAP Box</option>
+              <option value="OLT">OLT Chassis</option>
+              <option value="Splitter">Optical Splitter</option>
+            </select>
+            <input
+              required
+              type="number"
+              placeholder="Total Ports (e.g. 8)"
+              value={ponForm.portsTotal}
+              onChange={(e) => setPonForm({ ...ponForm, portsTotal: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <input
+              required
+              type="number"
+              placeholder="Used Ports"
+              value={ponForm.portsUsed}
+              onChange={(e) => setPonForm({ ...ponForm, portsUsed: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+            <input
+              placeholder="GPS Coordinates (Lat, Lng)"
+              value={ponForm.coordinates}
+              onChange={(e) => setPonForm({ ...ponForm, coordinates: e.target.value })}
+              className="col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono"
+            />
+            <button type="submit" className="col-span-2 py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">
+              + Add PON Node
+            </button>
+          </form>
+
+          <div className="space-y-2">
+            {ponNodes.map((n) => (
+              <div key={n.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between text-xs">
+                <div>
+                  <p className="font-bold text-white">
+                    {n.name} ({n.type})
+                  </p>
+                  <p className="text-slate-400">
+                    {n.branch?.name} {n.coordinates && `• Pin: ${n.coordinates}`}
+                  </p>
+                </div>
+                <span className="font-bold text-blue-400">
+                  {n.portsUsed}/{n.portsTotal} Ports
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
