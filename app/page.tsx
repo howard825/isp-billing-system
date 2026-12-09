@@ -230,7 +230,7 @@ export default function LandingPage() {
       {/* Footer */}
       <footer className="border-t border-slate-900 py-8 mt-10">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} RMS Billing • Powered by RMS Internet Solution. All rights reserved.</p>
+          <p>© 2026 RMS Billing • Powered by RMS Internet Solution. All rights reserved.</p>
           <div className="flex items-center gap-5">
             <Link href="/apply" className="hover:text-slate-300">Apply for Service</Link>
             <Link href="/portal" className="hover:text-slate-300">Client Portal</Link>
