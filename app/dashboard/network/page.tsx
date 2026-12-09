@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Terminal, Package, Network, Pencil, Trash2 } from "lucide-react";
+import { Terminal, Package, Network, Pencil, Trash2, RefreshCw } from "lucide-react";
 
 export default function NetworkOpsPage() {
   const [branches, setBranches] = useState<any[]>([]);
@@ -11,6 +11,7 @@ export default function NetworkOpsPage() {
   const [ponNodes, setPonNodes] = useState<any[]>([]);
   const [testData, setTestData] = useState<Record<string, any>>({});
   const [secretsData, setSecretsData] = useState<Record<string, any[]>>({});
+  const [syncingId, setSyncingId] = useState<string | null>(null);
 
   const [editingRouterId, setEditingRouterId] = useState<string | null>(null);
   const [routerForm, setRouterForm] = useState({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
@@ -85,6 +86,13 @@ export default function NetworkOpsPage() {
     const res = await apiFetch(`/api/routers/${id}/secrets`);
     if (Array.isArray(res)) setSecretsData((p) => ({ ...p, [id]: res }));
     else alert(res.error);
+  };
+
+  const syncSubscribers = async (id: string) => {
+    setSyncingId(id);
+    const res = await apiFetch(`/api/routers/${id}/sync-subscribers`, { method: "POST" });
+    setSyncingId(null);
+    alert(res.message || res.error);
   };
 
   return (
@@ -177,9 +185,17 @@ export default function NetworkOpsPage() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => testRouter(r.id)}
-                      className="px-3 py-1.5 rounded-lg bg-blue-600 text-xs font-semibold flex items-center gap-1"
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold flex items-center gap-1"
                     >
                       <Terminal className="w-3.5 h-3.5" /> Live Status & Traffic
+                    </button>
+                    <button
+                      onClick={() => syncSubscribers(r.id)}
+                      disabled={syncingId === r.id}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-bold flex items-center gap-1"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingId === r.id ? "animate-spin" : ""}`} />
+                      {syncingId === r.id ? "Syncing..." : "Sync to Subscribers"}
                     </button>
                     <button
                       onClick={() => pullSecrets(r.id)}
@@ -409,4 +425,4 @@ export default function NetworkOpsPage() {
       </div>
     </div>
   );
-}
+}git add
