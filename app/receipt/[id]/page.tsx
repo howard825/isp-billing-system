@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { Printer } from "lucide-react";
 
-export default function ReceiptPage() {
+function ReceiptContent() {
   const params = useParams();
   const [record, setRecord] = useState<any>(null);
 
@@ -17,7 +17,9 @@ export default function ReceiptPage() {
     }
   }, [params]);
 
-  if (!record) return <div className="p-10 text-center text-slate-500">Loading Statement / Receipt...</div>;
+  if (!record) {
+    return <div className="p-10 text-center text-slate-500">Loading Statement / Receipt...</div>;
+  }
 
   const { invoice, config } = record;
   const sub = invoice.subscriber;
@@ -39,7 +41,9 @@ export default function ReceiptPage() {
             <h1 className="text-xl font-extrabold tracking-tight uppercase">
               {config?.brandName || "RMS BILLING"}
             </h1>
-            <p className="text-xs text-slate-500">{sub.branch?.name} • {config?.address}</p>
+            <p className="text-xs text-slate-500">
+              {sub.branch?.name} • {config?.address}
+            </p>
             <p className="text-xs text-slate-500">Support: {config?.supportPhone}</p>
           </div>
           <div className="text-right">
@@ -63,9 +67,15 @@ export default function ReceiptPage() {
           </div>
           <div className="text-right">
             <p className="text-slate-400 uppercase font-semibold">Billing Details</p>
-            <p className="mt-0.5">Plan: <strong>{sub.plan?.name}</strong></p>
-            <p>Due Date: <strong>{new Date(invoice.dueDate).toLocaleDateString()}</strong></p>
-            <p>GCash: <strong>{sub.branch?.gcashNumber || "N/A"}</strong></p>
+            <p className="mt-0.5">
+              Plan: <strong>{sub.plan?.name}</strong>
+            </p>
+            <p>
+              Due Date: <strong>{new Date(invoice.dueDate).toLocaleDateString()}</strong>
+            </p>
+            <p>
+              GCash: <strong>{sub.branch?.gcashNumber || "N/A"}</strong>
+            </p>
           </div>
         </div>
 
@@ -94,5 +104,13 @@ export default function ReceiptPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function ReceiptPage() {
+  return (
+    <Suspense fallback={<div className="p-10 text-center text-slate-500">Loading Statement / Receipt...</div>}>
+      <ReceiptContent />
+    </Suspense>
   );
 }
