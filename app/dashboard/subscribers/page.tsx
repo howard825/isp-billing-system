@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Plus, Search, Power, UserCheck, Pencil, Trash2 } from "lucide-react";
+import { Plus, Search, Power, UserCheck, Pencil, Trash2, Activity, RotateCcw, Calculator } from "lucide-react";
 
 export default function SubscribersPage() {
   const [subscribers, setSubscribers] = useState<any[]>([]);
@@ -13,6 +13,7 @@ export default function SubscribersPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [onuDiag, setOnuDiag] = useState<Record<string, any>>({});
 
   const emptyForm = {
     accountNumber: "",
@@ -21,6 +22,7 @@ export default function SubscribersPage() {
     phone: "",
     address: "",
     coordinates: "",
+    onuSerial: "",
     connectionType: "PPPoE",
     pppoeUsername: "",
     pppoePassword: "",
@@ -60,6 +62,7 @@ export default function SubscribersPage() {
       phone: s.phone || "",
       address: s.address || "",
       coordinates: s.coordinates || "",
+      onuSerial: s.onuSerial || "",
       connectionType: s.connectionType || "PPPoE",
       pppoeUsername: s.pppoeUsername || "",
       pppoePassword: s.pppoePassword || "",
@@ -88,16 +91,15 @@ export default function SubscribersPage() {
     });
 
     setLoading(false);
-    if (res.error) {
-      alert(res.error);
-    } else {
+    if (res.error) alert(res.error);
+    else {
       cancelEdit();
       loadAll();
     }
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Delete subscriber "${name}" from database?`)) return;
+    if (!confirm(`Delete subscriber "${name}" from database and MikroTik?`)) return;
     const res = await apiFetch(`/api/subscribers/${id}`, { method: "DELETE" });
     if (res.error) alert(res.error);
     else loadAll();
@@ -111,6 +113,28 @@ export default function SubscribersPage() {
     });
     if (res.error) alert(res.error);
     loadAll();
+  };
+
+  const generateProrated = async (id: string, name: string) => {
+    if (!confirm(`Generate prorated first-month invoice for ${name} starting today?`)) return;
+    const res = await apiFetch("/api/invoices/generate-prorated", {
+      method: "POST",
+      body: JSON.stringify({ subscriberId: id, installDate: new Date().toISOString() }),
+    });
+    if (res.error) alert(res.error);
+    else alert(`Prorated Invoice Created: ${res.invoiceNumber} — ₱${res.amount}`);
+  };
+
+  const checkOnuSignal = async (id: string) => {
+    setOnuDiag((p) => ({ ...p, [id]: { loading: true } }));
+    const res = await apiFetch(`/api/subscribers/${id}/onu-diagnostics`);
+    setOnuDiag((p) => ({ ...p, [id]: res }));
+  };
+
+  const rebootOnu = async (id: string) => {
+    if (!confirm("Send remote reboot command to client ONU?")) return;
+    const res = await apiFetch(`/api/subscribers/${id}/onu-reboot`, { method: "POST" });
+    alert(res.message || res.error);
   };
 
   const prefillFromApplication = (app: any) => {
@@ -140,7 +164,6 @@ export default function SubscribersPage() {
 
   return (
     <div className="space-y-6">
-      {/* Pending Online Applications */}
       {applications.filter((a) => a.status === "PENDING").length > 0 && (
         <div className="bg-slate-900 border border-purple-500/40 rounded-2xl p-5 space-y-3">
           <h2 className="font-bold text-purple-300 text-sm flex items-center gap-2">
@@ -150,23 +173,13 @@ export default function SubscribersPage() {
             {applications
               .filter((a) => a.status === "PENDING")
               .map((app) => (
-                <div
-                  key={app.id}
-                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center gap-3"
-                >
+                <div key={app.id} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center gap-3">
                   <div className="text-xs">
                     <p className="font-bold text-white text-sm">{app.fullName}</p>
-                    <p className="text-slate-400">
-                      {app.phone} • {app.address}
-                    </p>
-                    <p className="text-emerald-400 mt-0.5">
-                      {app.branch?.name} — {app.plan?.name} {app.coordinates && `(${app.coordinates})`}
-                    </p>
+                    <p className="text-slate-400">{app.phone} • {app.address}</p>
+                    <p className="text-emerald-400 mt-0.5">{app.branch?.name} — {app.plan?.name}</p>
                   </div>
-                  <button
-                    onClick={() => prefillFromApplication(app)}
-                    className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shrink-0"
-                  >
+                  <button onClick={() => prefillFromApplication(app)} className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shrink-0">
                     Approve & Fill Form
                   </button>
                 </div>
@@ -176,24 +189,10 @@ export default function SubscribersPage() {
       )}
 
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Add / Edit Subscriber Form */}
-        <form
-          onSubmit={handleSubmit}
-          className={`bg-slate-900 border rounded-2xl p-5 space-y-3 h-fit ${
-            editingId ? "border-amber-500/60" : "border-slate-800"
-          }`}
-        >
+        <form onSubmit={handleSubmit} className={`bg-slate-900 border rounded-2xl p-5 space-y-3 h-fit ${editingId ? "border-amber-500/60" : "border-slate-800"}`}>
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-white text-sm flex items-center gap-2">
-              {editingId ? (
-                <>
-                  <Pencil className="w-4 h-4 text-amber-400" /> Edit Subscriber & Due Date
-                </>
-              ) : (
-                <>
-                  <Plus className="w-4 h-4 text-emerald-400" /> Register Subscriber
-                </>
-              )}
+              {editingId ? <><Pencil className="w-4 h-4 text-amber-400" /> Edit Subscriber & Due Date</> : <><Plus className="w-4 h-4 text-emerald-400" /> Register Subscriber</>}
             </h3>
             {editingId && (
               <button type="button" onClick={cancelEdit} className="text-xs text-slate-400 hover:text-white">
@@ -202,148 +201,49 @@ export default function SubscribersPage() {
             )}
           </div>
 
-          <input
-            required
-            placeholder="Account Number (e.g. RMS-0001)"
-            value={form.accountNumber}
-            onChange={(e) => setForm({ ...form, accountNumber: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          />
-          <input
-            required
-            placeholder="Full Name"
-            value={form.fullName}
-            onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          />
-          <input
-            placeholder="Palayaw / Nickname"
-            value={form.nickname}
-            onChange={(e) => setForm({ ...form, nickname: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          />
+          <input required placeholder="Account Number (e.g. RMS-0001)" value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input required placeholder="Full Name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          <input placeholder="Palayaw / Nickname" value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] text-slate-400 uppercase block mb-1">Phone</label>
-              <input
-                required
-                placeholder="Phone"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-              />
+              <input required placeholder="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
             </div>
             <div>
-              <label className="text-[10px] text-emerald-400 uppercase font-semibold block mb-1">
-                Due Day (1–31)
-              </label>
-              <input
-                required
-                type="number"
-                min="1"
-                max="31"
-                placeholder="Due Day (1-31)"
-                value={form.billingDay}
-                onChange={(e) => setForm({ ...form, billingDay: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-bold text-emerald-300"
-              />
+              <label className="text-[10px] text-emerald-400 uppercase font-semibold block mb-1">Due Day (1–31)</label>
+              <input required type="number" min="1" max="31" value={form.billingDay} onChange={(e) => setForm({ ...form, billingDay: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-bold text-emerald-300" />
             </div>
           </div>
-          <input
-            required
-            placeholder="Address"
-            value={form.address}
-            onChange={(e) => setForm({ ...form, address: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          />
-          <input
-            placeholder="GPS Coordinates (Lat, Lng)"
-            value={form.coordinates}
-            onChange={(e) => setForm({ ...form, coordinates: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono"
-          />
+          <input required placeholder="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
           <div className="grid grid-cols-2 gap-2">
-            <input
-              required
-              placeholder="PPPoE Username"
-              value={form.pppoeUsername}
-              onChange={(e) => setForm({ ...form, pppoeUsername: e.target.value })}
-              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-            />
-            <input
-              required
-              placeholder="PPPoE Password"
-              value={form.pppoePassword}
-              onChange={(e) => setForm({ ...form, pppoePassword: e.target.value })}
-              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-            />
+            <input placeholder="GPS (Lat, Lng)" value={form.coordinates} onChange={(e) => setForm({ ...form, coordinates: e.target.value })} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+            <input placeholder="ONU Serial (GenieACS)" value={form.onuSerial} onChange={(e) => setForm({ ...form, onuSerial: e.target.value })} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
           </div>
-          <select
-            required
-            value={form.branchId}
-            onChange={(e) => setForm({ ...form, branchId: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          >
+          <div className="grid grid-cols-2 gap-2">
+            <input required placeholder="PPPoE Username" value={form.pppoeUsername} onChange={(e) => setForm({ ...form, pppoeUsername: e.target.value })} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+            <input required placeholder="PPPoE Password" value={form.pppoePassword} onChange={(e) => setForm({ ...form, pppoePassword: e.target.value })} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          </div>
+          <select required value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
             <option value="">Select Branch</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <select
-            required
-            value={form.planId}
-            onChange={(e) => setForm({ ...form, planId: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          >
+          <select required value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
             <option value="">Select Plan</option>
-            {plans.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} — ₱{p.price}
-              </option>
-            ))}
+            {plans.map((p) => <option key={p.id} value={p.id}>{p.name} — ₱{p.price}</option>)}
           </select>
-          <select
-            required
-            value={form.routerId}
-            onChange={(e) => setForm({ ...form, routerId: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
-          >
+          <select required value={form.routerId} onChange={(e) => setForm({ ...form, routerId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
             <option value="">Select MikroTik Router</option>
-            {routers.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
+            {routers.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
-          <button
-            disabled={loading}
-            type="submit"
-            className={`w-full py-2.5 rounded-xl font-bold text-sm ${
-              editingId
-                ? "bg-amber-400 hover:bg-amber-500 text-slate-950"
-                : "bg-emerald-500 hover:bg-emerald-600 text-slate-950"
-            }`}
-          >
-            {loading
-              ? "Syncing to MikroTik..."
-              : editingId
-              ? "Update Subscriber & Sync"
-              : "Save & Create PPPoE Secret"}
+          <button disabled={loading} type="submit" className={`w-full py-2.5 rounded-xl font-bold text-sm ${editingId ? "bg-amber-400 text-slate-950" : "bg-emerald-500 text-slate-950"}`}>
+            {loading ? "Syncing..." : editingId ? "Update Subscriber & Sync" : "Save & Create PPPoE Secret"}
           </button>
         </form>
 
-        {/* Subscribers Table */}
         <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2">
             <Search className="w-4 h-4 text-slate-500" />
-            <input
-              placeholder="Search Name, Palayaw, Account No, or PPPoE..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="bg-transparent text-sm w-full focus:outline-none"
-            />
+            <input placeholder="Search Name, Palayaw, Account No, or PPPoE..." value={search} onChange={(e) => setSearch(e.target.value)} className="bg-transparent text-sm w-full focus:outline-none" />
           </div>
 
           <div className="overflow-x-auto">
@@ -357,63 +257,73 @@ export default function SubscribersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
-                {filtered.map((s) => (
-                  <tr key={s.id} className={editingId === s.id ? "bg-amber-500/10" : ""}>
-                    <td className="py-3 px-2">
-                      <p className="font-semibold text-white">
-                        {s.fullName}{" "}
-                        {s.nickname && <span className="text-xs text-emerald-400">({s.nickname})</span>}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        {s.accountNumber} • <span className="text-emerald-400 font-semibold">Due: {s.billingDay}th</span>
-                      </p>
-                    </td>
-                    <td className="py-3 px-2">
-                      <p className="font-mono text-xs">{s.pppoeUsername}</p>
-                      <p className="text-xs text-slate-400">{s.plan?.name}</p>
-                    </td>
-                    <td className="py-3 px-2">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                          s.status === "ACTIVE"
-                            ? "bg-emerald-500/20 text-emerald-400"
-                            : "bg-rose-500/20 text-rose-400"
-                        }`}
-                      >
-                        {s.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-2 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          onClick={() => startEdit(s)}
-                          title="Edit Subscriber / Due Date"
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => toggleStatus(s.id, s.status)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 ${
-                            s.status === "ACTIVE"
-                              ? "bg-rose-500/20 text-rose-400"
-                              : "bg-emerald-500/20 text-emerald-400"
-                          }`}
-                        >
-                          <Power className="w-3 h-3" />
-                          {s.status === "ACTIVE" ? "Cut Off" : "Reconnect"}
-                        </button>
-                        <button
-                          onClick={() => handleDelete(s.id, s.fullName)}
-                          title="Delete Subscriber"
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-400 text-slate-400"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map((s) => {
+                  const diag = onuDiag[s.id];
+                  return (
+                    <React.Fragment key={s.id}>
+                      <tr className={editingId === s.id ? "bg-amber-500/10" : ""}>
+                        <td className="py-3 px-2">
+                          <p className="font-semibold text-white">
+                            {s.fullName} {s.nickname && <span className="text-xs text-emerald-400">({s.nickname})</span>}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {s.accountNumber} • <span className="text-emerald-400 font-semibold">Due: {s.billingDay}th</span>
+                            {s.onuSerial && <span className="ml-1.5 font-mono text-[10px] text-blue-400">[{s.onuSerial}]</span>}
+                          </p>
+                        </td>
+                        <td className="py-3 px-2">
+                          <p className="font-mono text-xs">{s.pppoeUsername}</p>
+                          <p className="text-xs text-slate-400">{s.plan?.name}</p>
+                        </td>
+                        <td className="py-3 px-2">
+                          <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${s.status === "ACTIVE" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}>
+                            {s.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button onClick={() => generateProrated(s.id, s.fullName)} title="Generate Prorated First Bill" className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-500/20 hover:text-blue-300 text-slate-300">
+                              <Calculator className="w-3.5 h-3.5" />
+                            </button>
+                            {s.onuSerial && (
+                              <>
+                                <button onClick={() => checkOnuSignal(s.id)} title="Check ONU Optical Signal" className="p-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 text-slate-300">
+                                  <Activity className="w-3.5 h-3.5" />
+                                </button>
+                                <button onClick={() => rebootOnu(s.id)} title="Remote Reboot ONU" className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300">
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button onClick={() => startEdit(s)} title="Edit Subscriber / Due Date" className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300">
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button onClick={() => toggleStatus(s.id, s.status)} className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 ${s.status === "ACTIVE" ? "bg-rose-500/20 text-rose-400" : "bg-emerald-500/20 text-emerald-400"}`}>
+                              <Power className="w-3 h-3" />
+                              {s.status === "ACTIVE" ? "Cut Off" : "Reconnect"}
+                            </button>
+                            <button onClick={() => handleDelete(s.id, s.fullName)} title="Delete Subscriber" className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-400 text-slate-400">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {diag && !diag.loading && (
+                        <tr className="bg-slate-950/80">
+                          <td colSpan={4} className="px-3 py-2 text-xs font-mono">
+                            {diag.error ? (
+                              <span className="text-rose-400">ONU Error: {diag.error}</span>
+                            ) : (
+                              <span className="text-emerald-400">
+                                ONU {diag.serial} ({diag.model}) • RX Optical Power: <strong>{diag.rxPower} dBm</strong> • Last Inform: {new Date(diag.lastInform).toLocaleString()}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
