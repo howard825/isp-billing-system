@@ -2,7 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Terminal, Package, Network, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { Terminal, Package, Network, Pencil, Trash2, RefreshCw, ShieldAlert, Copy, Check } from "lucide-react";
+
+const MIKROTIK_SCRIPT = `/ppp profile add name="OVERDUE" address-list="OVERDUE_CLIENTS" rate-limit="64k/64k" comment="RMS Billing Overdue"
+/ip firewall address-list
+add list="ALLOWED_PORTAL" address=swifftnet.site comment="RMS Billing Portal"
+add list="ALLOWED_PORTAL" address=billing-api.swifftnet.site comment="RMS Billing API"
+/ip firewall filter
+add chain=forward src-address-list="OVERDUE_CLIENTS" dst-address-list="ALLOWED_PORTAL" action=accept place-before=0 comment="RMS: Allow Billing Portal"
+add chain=forward src-address-list="OVERDUE_CLIENTS" protocol=udp dst-port=53 action=accept place-before=1 comment="RMS: Allow DNS for Overdue"
+add chain=forward src-address-list="OVERDUE_CLIENTS" action=drop place-before=2 comment="RMS: Block Internet for Overdue Clients"`;
 
 export default function NetworkOpsPage() {
   const [branches, setBranches] = useState<any[]>([]);
@@ -12,6 +21,8 @@ export default function NetworkOpsPage() {
   const [testData, setTestData] = useState<Record<string, any>>({});
   const [secretsData, setSecretsData] = useState<Record<string, any[]>>({});
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [provisioningId, setProvisioningId] = useState<string | null>(null);
+  const [copiedScript, setCopiedScript] = useState(false);
 
   const [editingRouterId, setEditingRouterId] = useState<string | null>(null);
   const [routerForm, setRouterForm] = useState({ name: "", ipAddress: "", apiPort: "8728", username: "admin", password: "", branchId: "" });
@@ -54,17 +65,10 @@ export default function NetworkOpsPage() {
 
   const handleSaveRouter = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingRouterId) {
-      await apiFetch(`/api/routers/${editingRouterId}`, {
-        method: "PUT",
-        body: JSON.stringify(routerForm),
-      });
-    } else {
-      await apiFetch("/api/routers", {
-        method: "POST",
-        body: JSON.stringify(routerForm),
-      });
-    }
+    const res = editingRouterId
+      ? await apiFetch(`/api/routers/${editingRouterId}`, { method: "PUT", body: JSON.stringify(routerForm) })
+      : await apiFetch("/api/routers", { method: "POST", body: JSON.stringify(routerForm) });
+    if (res?.error) alert(res.error);
     cancelEditRouter();
     loadAll();
   };
@@ -93,6 +97,19 @@ export default function NetworkOpsPage() {
     const res = await apiFetch(`/api/routers/${id}/sync-subscribers`, { method: "POST" });
     setSyncingId(null);
     alert(res.message || res.error);
+  };
+
+  const provisionWalledGarden = async (id: string) => {
+    setProvisioningId(id);
+    const res = await apiFetch(`/api/routers/${id}/provision-walled-garden`, { method: "POST" });
+    setProvisioningId(null);
+    alert(res.message || res.error);
+  };
+
+  const copyScript = () => {
+    navigator.clipboard.writeText(MIKROTIK_SCRIPT);
+    setCopiedScript(true);
+    setTimeout(() => setCopiedScript(false), 2000);
   };
 
   return (
@@ -187,7 +204,7 @@ export default function NetworkOpsPage() {
                       onClick={() => testRouter(r.id)}
                       className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold flex items-center gap-1"
                     >
-                      <Terminal className="w-3.5 h-3.5" /> Live Status & Traffic
+                      <Terminal className="w-3.5 h-3.5" /> Live Status
                     </button>
                     <button
                       onClick={() => syncSubscribers(r.id)}
@@ -195,13 +212,21 @@ export default function NetworkOpsPage() {
                       className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-bold flex items-center gap-1"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${syncingId === r.id ? "animate-spin" : ""}`} />
-                      {syncingId === r.id ? "Syncing..." : "Sync to Subscribers"}
+                      {syncingId === r.id ? "Syncing..." : "Sync Clients"}
+                    </button>
+                    <button
+                      onClick={() => provisionWalledGarden(r.id)}
+                      disabled={provisioningId === r.id}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      {provisioningId === r.id ? "Applying..." : "Auto-Setup Overdue Wall"}
                     </button>
                     <button
                       onClick={() => pullSecrets(r.id)}
                       className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
                     >
-                      Backup / Read Secrets
+                      Read Secrets
                     </button>
                     <button
                       onClick={() => startEditRouter(r)}
@@ -262,6 +287,30 @@ export default function NetworkOpsPage() {
               </div>
             );
           })}
+
+          {/* Self-Service MikroTik Walled Garden Setup Script Box */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-bold text-white text-sm">
+                  MikroTik Overdue Walled Garden Script (Optional Manual Setup)
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Pindutin ang <strong>Auto-Setup Overdue Wall</strong> sa router card sa itaas, o i-copy at i-paste ito sa Winbox New Terminal para makapag-GCash pa rin ang overdue clients:
+                </p>
+              </div>
+              <button
+                onClick={copyScript}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5 text-emerald-400"
+              >
+                {copiedScript ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedScript ? "Copied!" : "Copy Script"}
+              </button>
+            </div>
+            <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed">
+              {MIKROTIK_SCRIPT}
+            </pre>
+          </div>
         </div>
       </div>
 
