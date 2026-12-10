@@ -17,19 +17,24 @@ export default function LoginPage() {
     planTier: "STARTER",
   });
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setSuccessMsg("");
     const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register-tenant";
     const res = await apiFetch(endpoint, {
       method: "POST",
       body: JSON.stringify(form),
     });
     setLoading(false);
-    if (res.token) {
+    if (res.pendingActivation) {
+      setSuccessMsg(res.message);
+      setMode("login");
+    } else if (res.token) {
       localStorage.setItem("rms_token", res.token);
       localStorage.setItem("rms_user", JSON.stringify(res.user));
       router.push("/dashboard");
@@ -46,7 +51,10 @@ export default function LoginPage() {
           <div className="flex gap-2 mb-6 bg-slate-950 p-1 rounded-xl border border-slate-800">
             <button
               type="button"
-              onClick={() => setMode("login")}
+              onClick={() => {
+                setMode("login");
+                setError("");
+              }}
               className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
                 mode === "login" ? "bg-emerald-500 text-slate-950" : "text-slate-400"
               }`}
@@ -55,7 +63,11 @@ export default function LoginPage() {
             </button>
             <button
               type="button"
-              onClick={() => setMode("register")}
+              onClick={() => {
+                setMode("register");
+                setError("");
+                setSuccessMsg("");
+              }}
               className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
                 mode === "register" ? "bg-emerald-500 text-slate-950" : "text-slate-400"
               }`}
@@ -79,6 +91,12 @@ export default function LoginPage() {
           {error && (
             <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs">
               {error}
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="mb-4 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs leading-relaxed">
+              {successMsg}
             </div>
           )}
 
@@ -128,6 +146,13 @@ export default function LoginPage() {
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
             />
+            <p className="text-[11px] text-slate-400 text-center pt-1">
+              By continuing, you agree to our{" "}
+              <a href="/privacy" target="_blank" rel="noreferrer" className="text-emerald-400 underline">
+                Privacy Policy
+              </a>
+              .
+            </p>
             <button
               disabled={loading}
               type="submit"
