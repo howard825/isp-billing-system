@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, Suspense } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { Wifi, Smartphone, ArrowRight, ShieldCheck } from "lucide-react";
 
-export default function IspStorefrontPage() {
+function IspStorefrontContent() {
   const params = useParams();
   const [isp, setIsp] = useState<any>(null);
   const [error, setError] = useState("");
@@ -20,10 +20,18 @@ export default function IspStorefrontPage() {
   }, [params]);
 
   if (error) {
-    return <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">{error}</div>;
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">
+        {error}
+      </div>
+    );
   }
   if (!isp) {
-    return <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">Loading ISP storefront...</div>;
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">
+        Loading ISP storefront...
+      </div>
+    );
   }
 
   return (
@@ -35,10 +43,16 @@ export default function IspStorefrontPage() {
             <span>{isp.companyName}</span>
           </div>
           <div className="flex items-center gap-3 text-xs">
-            <Link href="/portal" className="px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800">
+            <Link
+              href="/portal"
+              className="px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800"
+            >
               Subscriber Portal
             </Link>
-            <Link href="/apply" className="px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold">
+            <Link
+              href="/apply"
+              className="px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold"
+            >
               Apply Now
             </Link>
           </div>
@@ -54,14 +68,23 @@ export default function IspStorefrontPage() {
             {isp.heroTitle || `Fast, Reliable Fiber Internet by ${isp.companyName}`}
           </h1>
           <p className="text-slate-400 text-sm md:text-base">
-            {isp.heroSubtitle || "Unlimited high-speed fiber internet with 24/7 online billing portal and instant GCash/Maya payment support."}
+            {isp.heroSubtitle ||
+              "Unlimited high-speed fiber internet with 24/7 online billing portal and instant GCash/Maya payment support."}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <Link href="/apply" className="px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm inline-flex items-center gap-2">
+            <Link
+              href="/apply"
+              className="px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm inline-flex items-center gap-2"
+            >
               Apply for Installation <ArrowRight className="w-4 h-4" />
             </Link>
             {isp.androidAppUrl && (
-              <a href={isp.androidAppUrl} target="_blank" rel="noreferrer" className="px-6 py-3 rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-white font-semibold text-sm inline-flex items-center gap-2">
+              <a
+                href={isp.androidAppUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="px-6 py-3 rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-white font-semibold text-sm inline-flex items-center gap-2"
+              >
                 <Smartphone className="w-4 h-4 text-emerald-400" /> Download Client App
               </a>
             )}
@@ -72,7 +95,10 @@ export default function IspStorefrontPage() {
           <h2 className="text-2xl font-bold text-white text-center">Available Fiber Plans</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {isp.plans?.map((p: any) => (
-              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between space-y-4">
+              <div
+                key={p.id}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between space-y-4"
+              >
                 <div>
                   <h3 className="text-lg font-bold text-white">{p.name}</h3>
                   <p className="text-3xl font-extrabold text-emerald-400 mt-2">
@@ -80,7 +106,10 @@ export default function IspStorefrontPage() {
                     <span className="text-xs font-normal text-slate-400">/month</span>
                   </p>
                 </div>
-                <Link href="/apply" className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-center text-xs font-bold transition">
+                <Link
+                  href="/apply"
+                  className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-center text-xs font-bold transition"
+                >
                   Select Plan
                 </Link>
               </div>
@@ -90,4 +119,18 @@ export default function IspStorefrontPage() {
       </main>
     </div>
   );
-}   
+}
+
+export default function IspStorefrontPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">
+          Loading ISP storefront...
+        </div>
+      }
+    >
+      <IspStorefrontContent />
+    </Suspense>
+  );
+}
