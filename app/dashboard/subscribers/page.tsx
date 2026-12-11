@@ -282,6 +282,22 @@ export default function SubscribersPage() {
                         </td>
                         <td className="py-3 px-2 text-right">
                           <div className="inline-flex items-center gap-1">
+                            <button
+                                onClick={async () => {
+                                    const amt = prompt(`Enter Advance Payment amount (₱) for ${s.fullName}:`);
+                                    if (!amt) return;
+                                    const res = await apiFetch(`/api/subscribers/${s.id}/advance-payment`, {
+                                    method: "POST",
+                                    body: JSON.stringify({ amount: Number(amt) }),
+                                    });
+                                    alert(res.message || res.error);
+                                    loadAll();
+                                }}
+                                title="Add Advance Payment Credit"
+                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-500/20 text-emerald-400 text-[10px] font-bold"
+                            >
+                                +₱{s.balance > 0 ? s.balance : "Adv"}
+                            </button>
                             <button onClick={() => generateProrated(s.id, s.fullName)} title="Generate Prorated First Bill" className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-500/20 hover:text-blue-300 text-slate-300">
                               <Calculator className="w-3.5 h-3.5" />
                             </button>

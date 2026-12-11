@@ -43,6 +43,22 @@ export default function LoginPage() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    const email = prompt("Enter your registered staff/admin email:");
+    if (!email) return;
+    setError("");
+    setSuccessMsg("");
+    const res = await apiFetch("/api/auth/request-reset", {
+      method: "POST",
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    if (res.error) {
+      setError(res.error);
+    } else {
+      setSuccessMsg(res.message || "If that email exists, a reset request was logged for your ISP Full Admin.");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar />
@@ -146,6 +162,17 @@ export default function LoginPage() {
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
             />
+            {mode === "login" && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  className="text-xs text-slate-400 hover:text-emerald-400 transition"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
             <p className="text-[11px] text-slate-400 text-center pt-1">
               By continuing, you agree to our{" "}
               <a href="/privacy" target="_blank" rel="noreferrer" className="text-emerald-400 underline">

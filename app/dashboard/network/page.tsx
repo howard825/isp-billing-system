@@ -215,6 +215,16 @@ export default function NetworkOpsPage() {
                       {syncingId === r.id ? "Syncing..." : "Sync Clients"}
                     </button>
                     <button
+                        onClick={async () => {
+                            if (!confirm(`Restore all saved PPPoE secrets from database to ${r.name}?`)) return;
+                            const res = await apiFetch(`/api/routers/${r.id}/restore-secrets`, { method: "POST" });
+                            alert(res.message || res.error);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-blue-300"
+                        >
+                        Restore Secrets
+                    </button>
+                    <button
                       onClick={() => provisionWalledGarden(r.id)}
                       disabled={provisioningId === r.id}
                       className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1"
