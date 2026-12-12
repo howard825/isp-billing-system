@@ -11,7 +11,13 @@ add list="ALLOWED_PORTAL" address=billing-api.swifftnet.site comment="RMS Billin
 /ip firewall filter
 add chain=forward src-address-list="OVERDUE_CLIENTS" dst-address-list="ALLOWED_PORTAL" action=accept place-before=0 comment="RMS: Allow Billing Portal"
 add chain=forward src-address-list="OVERDUE_CLIENTS" protocol=udp dst-port=53 action=accept place-before=1 comment="RMS: Allow DNS for Overdue"
-add chain=forward src-address-list="OVERDUE_CLIENTS" action=drop place-before=2 comment="RMS: Block Internet for Overdue Clients"`;
+add chain=forward src-address-list="OVERDUE_CLIENTS" action=drop place-before=2 comment="RMS: Block Internet for Overdue Clients"
+/ip firewall nat
+add chain=dstnat src-address-list="OVERDUE_CLIENTS" dst-address-list="!ALLOWED_PORTAL" protocol=tcp dst-port=80 action=redirect to-ports=8080 comment="RMS: Popup Notice for Overdue"
+add chain=dstnat src-address-list="REMINDER_CLIENTS" dst-address-list="!ALLOWED_PORTAL" protocol=tcp dst-port=80 action=redirect to-ports=8080 comment="RMS: Popup Notice for 3-Day Reminder"
+/ip proxy set enabled=yes port=8080
+/ip proxy access
+add dst-host=* action=deny redirect-to="www.swifftnet.site/notice"`;
 
 export default function NetworkOpsPage() {
   const [branches, setBranches] = useState<any[]>([]);
