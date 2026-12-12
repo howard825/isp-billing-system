@@ -15,6 +15,7 @@ add chain=forward src-address-list="OVERDUE_CLIENTS" action=drop place-before=2 
 /ip firewall nat
 add chain=dstnat src-address-list="OVERDUE_CLIENTS" dst-address-list="!ALLOWED_PORTAL" protocol=tcp dst-port=80 action=redirect to-ports=8080 comment="RMS: Popup Notice for Overdue"
 add chain=dstnat src-address-list="REMINDER_CLIENTS" dst-address-list="!ALLOWED_PORTAL" protocol=tcp dst-port=80 action=redirect to-ports=8080 comment="RMS: Popup Notice for 3-Day Reminder"
+add chain=dstnat src-address-list="AUTO_OUTAGE" dst-address-list="!ALLOWED_PORTAL" protocol=tcp dst-port=80 action=redirect to-ports=8080 comment="RMS: Auto Outage Advisory"
 /ip proxy set enabled=yes port=8080
 /ip proxy access
 add dst-host=* action=deny redirect-to="www.swifftnet.site/notice"`;
@@ -221,14 +222,14 @@ export default function NetworkOpsPage() {
                       {syncingId === r.id ? "Syncing..." : "Sync Clients"}
                     </button>
                     <button
-                        onClick={async () => {
-                            if (!confirm(`Restore all saved PPPoE secrets from database to ${r.name}?`)) return;
-                            const res = await apiFetch(`/api/routers/${r.id}/restore-secrets`, { method: "POST" });
-                            alert(res.message || res.error);
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-blue-300"
-                        >
-                        Restore Secrets
+                      onClick={async () => {
+                        if (!confirm(`Restore all saved PPPoE secrets from database to ${r.name}?`)) return;
+                        const res = await apiFetch(`/api/routers/${r.id}/restore-secrets`, { method: "POST" });
+                        alert(res.message || res.error);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-blue-300"
+                    >
+                      Restore Secrets
                     </button>
                     <button
                       onClick={() => provisionWalledGarden(r.id)}
@@ -326,6 +327,89 @@ export default function NetworkOpsPage() {
             <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed">
               {MIKROTIK_SCRIPT}
             </pre>
+          </div>
+
+          {/* Captive Portal Pop-up Broadcast Control Box */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-bold text-white text-sm">Push Captive Portal Pop-up to Subscribers</h4>
+                <p className="text-xs text-slate-400">
+                  Automatic ang 3-Day Due Reminder, Overdue Cut-off, at Upstream Outage/High-Ping alerts. Gamitin ito para sa manual promos o maintenance advisories:
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                const routerId = String(fd.get("routerId") || "");
+                if (!routerId) return alert("Pumili muna ng router.");
+                const res = await apiFetch(`/api/routers/${routerId}/broadcast-popup`, {
+                  method: "POST",
+                  body: JSON.stringify({
+                    popupType: fd.get("popupType"),
+                    title: fd.get("title"),
+                    message: fd.get("message"),
+                    targetAccount: fd.get("targetAccount") || null,
+                  }),
+                });
+                alert(res.message || res.error);
+              }}
+              className="grid md:grid-cols-4 gap-3"
+            >
+              <select
+                name="routerId"
+                required
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              >
+                <option value="">Select Target Router</option>
+                {routers.map((r: any) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                name="popupType"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              >
+                <option value="MAINTENANCE">Scheduled Maintenance</option>
+                <option value="OUTAGE">Line / Fiber Outage Advisory</option>
+                <option value="PROMO">Plan Upgrade / Referral Promo</option>
+                <option value="WELCOME">New Client Welcome Guide</option>
+                <option value="ABUSE">Bandwidth / P2P Abuse Warning</option>
+              </select>
+
+              <input
+                name="targetAccount"
+                placeholder="PPPoE User (Blank = All Active)"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              />
+
+              <input
+                name="title"
+                required
+                placeholder="Pop-up Title (e.g. Fiber Maintenance)"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              />
+
+              <input
+                name="message"
+                required
+                placeholder="Message to display on client phone/browser..."
+                className="md:col-span-3 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              />
+
+              <button
+                type="submit"
+                className="py-2 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs"
+              >
+                Push Pop-up Now
+              </button>
+            </form>
           </div>
         </div>
       </div>
