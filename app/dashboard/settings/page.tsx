@@ -37,7 +37,13 @@ export default function SettingsPage() {
   };
 
   const [branchForm, setBranchForm] = useState(emptyBranch);
-  const [planForm, setPlanForm] = useState({ name: "", price: "", mikrotikProfile: "", branchId: "" });
+  const [planForm, setPlanForm] = useState({
+    name: "",
+    price: "",
+    mikrotikProfile: "",
+    rateLimit: "",
+    branchId: "",
+  });
   const [userForm, setUserForm] = useState({
     name: "",
     email: "",
@@ -213,13 +219,17 @@ export default function SettingsPage() {
         <div className="space-y-6">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
             <h3 className="font-bold text-white text-sm flex items-center gap-2">
-              <Wifi className="w-4 h-4 text-blue-400" /> Internet Plans (MikroTik Profiles)
+              <Wifi className="w-4 h-4 text-blue-400" /> Internet Plans (2-Way MikroTik Profile Sync)
             </h3>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await apiFetch("/api/plans", { method: "POST", body: JSON.stringify(planForm) });
-                setPlanForm({ name: "", price: "", mikrotikProfile: "", branchId: "" });
+                const res = await apiFetch("/api/plans/push-to-mikrotik", {
+                  method: "POST",
+                  body: JSON.stringify(planForm),
+                });
+                if (res.message) alert(res.message);
+                setPlanForm({ name: "", price: "", mikrotikProfile: "", rateLimit: "", branchId: "" });
                 loadAll();
               }}
               className="space-y-2.5"
@@ -231,7 +241,8 @@ export default function SettingsPage() {
               <input required placeholder="Plan Name (e.g. Fiber 50Mbps)" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
               <input required type="number" placeholder="Monthly Price (₱)" value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
               <input required placeholder="Exact MikroTik PPPoE Profile Name" value={planForm.mikrotikProfile} onChange={(e) => setPlanForm({ ...planForm, mikrotikProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
-              <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">+ Add Plan</button>
+              <input placeholder="Rate Limit (e.g. 50M/50M - auto-creates profile)" value={planForm.rateLimit} onChange={(e) => setPlanForm({ ...planForm, rateLimit: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+              <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">+ Add Plan & Push to MikroTik</button>
             </form>
             <div className="space-y-2 pt-2">
               {plans.map((p) => (

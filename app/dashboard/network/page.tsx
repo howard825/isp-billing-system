@@ -29,6 +29,7 @@ export default function NetworkOpsPage() {
   const [secretsData, setSecretsData] = useState<Record<string, any[]>>({});
   const [floatingData, setFloatingData] = useState<Record<string, any[]>>({});
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [syncingProfilesId, setSyncingProfilesId] = useState<string | null>(null);
   const [provisioningId, setProvisioningId] = useState<string | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
 
@@ -110,6 +111,13 @@ export default function NetworkOpsPage() {
     setSyncingId(id);
     const res = await apiFetch(`/api/routers/${id}/sync-subscribers`, { method: "POST" });
     setSyncingId(null);
+    alert(res.message || res.error);
+  };
+
+  const syncProfiles = async (id: string) => {
+    setSyncingProfilesId(id);
+    const res = await apiFetch(`/api/routers/${id}/sync-profiles`, { method: "POST" });
+    setSyncingProfilesId(null);
     alert(res.message || res.error);
   };
 
@@ -219,6 +227,14 @@ export default function NetworkOpsPage() {
                       className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold flex items-center gap-1"
                     >
                       <Terminal className="w-3.5 h-3.5" /> Live Status
+                    </button>
+                    <button
+                      onClick={() => syncProfiles(r.id)}
+                      disabled={syncingProfilesId === r.id}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingProfilesId === r.id ? "animate-spin" : ""}`} />
+                      {syncingProfilesId === r.id ? "Syncing..." : "Sync Profiles"}
                     </button>
                     <button
                       onClick={() => syncSubscribers(r.id)}
