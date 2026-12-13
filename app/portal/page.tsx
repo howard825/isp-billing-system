@@ -1,257 +1,452 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import Link from "next/link";
+import React, { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
-import { apiFetch } from "@/lib/api";
-import { Search, Upload, CheckCircle2, AlertTriangle, Wrench, Send, Zap, Printer } from "lucide-react";
+import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock } from "lucide-react";
 
-function PortalContent() {
-  const searchParams = useSearchParams();
-  const [acctInput, setAcctInput] = useState(searchParams.get("acct") || "");
-  const [sub, setSub] = useState<any>(null);
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
+
+export default function ClientPortalPage() {
+  const [accountNumber, setAccountNumber] = useState("");
+  const [phoneLast4, setPhoneLast4] = useState("");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [token, setToken] = useState<string | null>(null);
+  const [sub, setSub] = useState<any>(null);
+
+  // Payment Proof Form
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("GCASH");
   const [refNo, setRefNo] = useState("");
   const [proofBase64, setProofBase64] = useState("");
-  const [ticketSubject, setTicketSubject] = useState("");
-  const [ticketDesc, setTicketDesc] = useState("");
-  const [toast, setToast] = useState("");
-  const [payingOnline, setPayingOnline] = useState<string | null>(null);
+  const [submittingPay, setSubmittingPay] = useState(false);
 
-  const lookupAccount = async (acct: string) => {
-    if (!acct) return;
+  // Support Ticket Form
+  const [ticketCategory, setTicketCategory] = useState("LOS / Red Light Blinking");
+  const [ticketDesc, setTicketDesc] = useState("");
+  const [submittingTicket, setSubmittingTicket] = useState(false);
+
+  useEffect(() => {
+    const savedCreds = localStorage.getItem("rms_portal_creds");
+    if (savedCreds) {
+      const { acct, last4 } = JSON.parse(savedCreds);
+      setAccountNumber(acct);
+      setPhoneLast4(last4);
+      performLogin(acct, last4, true);
+    }
+  }, []);
+
+  const performLogin = async (acct: string, last4: string, silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
-    const data = await apiFetch(`/api/portal/${encodeURIComponent(acct.trim())}`);
-    if (data.error) {
-      setError(data.error);
-      setSub(null);
-    } else {
-      setSub(data);
-      const unpaid = data.invoices?.find((i: any) => i.status !== "PAID");
-      if (unpaid) setSelectedInvoiceId(unpaid.id);
+    try {
+      const res = await fetch(`${API_BASE}/api/portal/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountNumber: acct, phoneLast4: last4 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (!silent) setError(data.error || "Login failed.");
+        localStorage.removeItem("rms_portal_creds");
+      } else {
+        setToken(data.token);
+        setSub(data.subscriber);
+        localStorage.setItem("rms_portal_creds", JSON.stringify({ acct, last4 }));
+        const firstUnpaid = (data.subscriber?.invoices || []).find((i: any) => i.status !== "PAID");
+        if (firstUnpaid) {
+          setSelectedInvoiceId(firstUnpaid.id);
+          setPayAmount(String(firstUnpaid.amount));
+        }
+      }
+    } catch {
+      if (!silent) setError("Hindi makakonekta sa billing server.");
+    } finally {
+      setLoading(false);
     }
   };
 
-  useEffect(() => {
-    const initial = searchParams.get("acct");
-    if (initial) lookupAccount(initial);
-  }, [searchParams]);
+  const handleLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    performLogin(accountNumber, phoneLast4);
+  };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogout = () => {
+    localStorage.removeItem("rms_portal_creds");
+    setToken(null);
+    setSub(null);
+    setPhoneLast4("");
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onloadend = () => setProofBase64(reader.result as string);
+    reader.onload = () => setProofBase64(String(reader.result || ""));
     reader.readAsDataURL(file);
   };
 
-  const handleInstantPayMongo = async (invoiceId: string) => {
-    setPayingOnline(invoiceId);
-    const res = await apiFetch("/api/portal/paymongo-checkout", {
-      method: "POST",
-      body: JSON.stringify({ invoiceId }),
-    });
-    setPayingOnline(null);
-    if (res.checkoutUrl) {
-      window.location.href = res.checkoutUrl;
-    } else {
-      alert(res.error || "Instant online payment is not enabled for this branch. Use manual GCash proof upload below.");
-    }
-  };
-
-  const handlePaymentSubmit = async (e: React.FormEvent) => {
+  const handleProofSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const inv = sub.invoices.find((i: any) => i.id === selectedInvoiceId);
-    if (!inv) return;
-
-    const res = await apiFetch("/api/payments", {
+    if (!token) return;
+    setSubmittingPay(true);
+    const res = await fetch(`${API_BASE}/api/portal/submit-proof`, {
       method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({
-        invoiceId: inv.id,
-        amount: inv.amount,
-        method: "GCASH",
+        invoiceId: selectedInvoiceId || null,
+        amount: Number(payAmount),
+        method: payMethod,
         referenceNo: refNo,
-        proofImageUrl: proofBase64,
+        proofUrl: proofBase64 || null,
       }),
     });
-
-    if (!res.error) {
-      setToast("Payment proof submitted! Your branch admin has been notified via Telegram.");
+    const data = await res.json();
+    setSubmittingPay(false);
+    alert(data.message || data.error);
+    if (res.ok) {
       setRefNo("");
       setProofBase64("");
-      lookupAccount(sub.accountNumber);
+      performLogin(accountNumber, phoneLast4, true);
     }
   };
 
   const handleTicketSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch("/api/tickets", {
+    if (!token) return;
+    setSubmittingTicket(true);
+    const res = await fetch(`${API_BASE}/api/portal/tickets`, {
       method: "POST",
-      body: JSON.stringify({
-        subscriberId: sub.id,
-        subject: ticketSubject,
-        description: ticketDesc,
-      }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ category: ticketCategory, description: ticketDesc }),
     });
-    if (!res.error) {
-      setToast("Support ticket created! Our technical team will check your line.");
-      setTicketSubject("");
+    const data = await res.json();
+    setSubmittingTicket(false);
+    alert(data.message || data.error);
+    if (res.ok) {
       setTicketDesc("");
-      lookupAccount(sub.accountNumber);
+      performLogin(accountNumber, phoneLast4, true);
     }
   };
+
+  const unpaidTotal = (sub?.invoices || [])
+    .filter((inv: any) => inv.status !== "PAID")
+    .reduce((sum: number, inv: any) => sum + Number(inv.amount || 0), 0);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar />
-      <main className="max-w-4xl mx-auto px-4 py-10 space-y-6">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-          <h1 className="text-xl font-bold text-white mb-2">Subscriber Self-Service Portal</h1>
-          <p className="text-xs text-slate-400 mb-4">
-            Enter your Account Number to view bills, pay online via GCash/QRPh, or submit repair tickets.
-          </p>
+
+      {!sub ? (
+        <div className="max-w-md mx-auto px-4 py-14">
           <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              lookupAccount(acctInput);
-            }}
-            className="flex gap-2"
+            onSubmit={handleLoginSubmit}
+            className="bg-slate-900 border border-slate-800 rounded-3xl p-7 space-y-5 shadow-2xl"
           >
-            <input
-              required
-              placeholder="Enter Account Number (e.g. RMS-0001)"
-              value={acctInput}
-              onChange={(e) => setAcctInput(e.target.value)}
-              className="flex-1 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
-            />
-            <button type="submit" className="px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm flex items-center gap-2">
-              <Search className="w-4 h-4" /> Lookup
+            <div className="text-center space-y-1.5">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h1 className="text-xl font-bold text-white">Subscriber Self-Service Portal</h1>
+              <p className="text-xs text-slate-400">
+                Mag-log in gamit ang iyong <strong>Account Number</strong> at huling <strong>4 na numero ng cellphone</strong>.
+              </p>
+            </div>
+
+            {error && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs text-center">
+                {error}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1">Account Number</label>
+                <input
+                  required
+                  placeholder="e.g. RMS-0001"
+                  value={accountNumber}
+                  onChange={(e) => setAccountNumber(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1">
+                  Last 4 Digits of Registered Phone
+                </label>
+                <input
+                  required
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="••••"
+                  value={phoneLast4}
+                  onChange={(e) => setPhoneLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono tracking-widest"
+                />
+              </div>
+            </div>
+
+            <button
+              disabled={loading}
+              type="submit"
+              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-sm transition"
+            >
+              {loading ? "Verifying Account..." : "Access My Account"}
             </button>
           </form>
-          {error && <p className="text-rose-400 text-xs mt-3">{error}</p>}
         </div>
+      ) : (
+        <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+          {/* HEADER SUMMARY CARD */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-wrap justify-between items-center gap-4">
+            <div>
+              <p className="text-xs text-emerald-400 font-bold uppercase tracking-wider">
+                {sub.tenant?.companyName || "ISP Subscriber Portal"} • {sub.branch?.name}
+              </p>
+              <h1 className="text-2xl font-bold text-white mt-0.5">{sub.fullName}</h1>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Account: <span className="font-mono text-slate-200">{sub.accountNumber}</span> • Plan:{" "}
+                <span className="text-white font-semibold">{sub.plan?.name}</span> (Due every {sub.billingDay}th)
+              </p>
+            </div>
 
-        {toast && (
-          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 shrink-0" /> {toast}
-          </div>
-        )}
-
-        {sub && (
-          <div className="space-y-6">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-wrap justify-between items-center gap-4">
-              <div>
-                <p className="text-xs text-slate-400">
-                  {sub.tenant?.companyName} • Account #{sub.accountNumber} • {sub.branch?.name}
-                </p>
-                <h2 className="text-2xl font-bold text-white">{sub.fullName}</h2>
-                <p className="text-sm text-slate-300">
-                  Plan: <span className="text-emerald-400 font-semibold">{sub.plan?.name}</span> (₱{sub.plan?.price}/mo)
-                </p>
-              </div>
+            <div className="flex items-center gap-3">
               <div className="text-right">
-                <span className={`px-3 py-1 rounded-full text-xs font-bold ${sub.status === "ACTIVE" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}>
-                  {sub.status}
-                </span>
-                <p className="text-xs text-slate-400 mt-2">
-                  Branch GCash: <strong className="text-white">{sub.branch?.gcashNumber || "Contact Branch"}</strong>
+                {sub.connection?.online ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold">
+                    <Wifi className="w-3.5 h-3.5" /> Modem Online ({sub.connection.uptime})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-bold">
+                    <WifiOff className="w-3.5 h-3.5" /> Modem Offline
+                  </span>
+                )}
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Account Status:{" "}
+                  <strong className={sub.status === "ACTIVE" ? "text-emerald-400" : "text-rose-400"}>
+                    {sub.status}
+                  </strong>
                 </p>
+              </div>
+
+              <button
+                onClick={handleLogout}
+                title="Logout"
+                className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:text-rose-400 text-slate-400"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* BALANCE & BILLING SUMMARY */}
+          <div className="grid md:grid-cols-3 gap-4">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <p className="text-xs text-slate-400">Total Unpaid Balance</p>
+              <p className={`text-2xl font-bold mt-1 ${unpaidTotal > 0 ? "text-rose-400" : "text-emerald-400"}`}>
+                ₱{unpaidTotal.toFixed(2)}
+              </p>
+            </div>
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <p className="text-xs text-slate-400">Advance Credit Balance</p>
+              <p className="text-2xl font-bold text-emerald-400 mt-1">₱{Number(sub.balance || 0).toFixed(2)}</p>
+            </div>
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <p className="text-xs text-slate-400">Branch GCash Number</p>
+              <p className="text-lg font-bold text-white font-mono mt-1">
+                {sub.branch?.gcashNumber || "Contact Admin"}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-6">
+            {/* INVOICES & STATEMENT OF ACCOUNT */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold text-white text-sm flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-emerald-400" /> Monthly Bills & Statements
+              </h2>
+              <div className="space-y-2 max-h-80 overflow-y-auto">
+                {(sub.invoices || []).map((inv: any) => (
+                  <div
+                    key={inv.id}
+                    onClick={() => {
+                      if (inv.status !== "PAID") {
+                        setSelectedInvoiceId(inv.id);
+                        setPayAmount(String(inv.amount));
+                      }
+                    }}
+                    className={`p-3.5 rounded-xl bg-slate-950 border flex justify-between items-center text-xs ${
+                      inv.status !== "PAID"
+                        ? "border-amber-500/30 cursor-pointer hover:border-emerald-500/50"
+                        : "border-slate-800"
+                    }`}
+                  >
+                    <div>
+                      <p className="font-bold text-white font-mono">{inv.invoiceNumber}</p>
+                      <p className="text-slate-400">
+                        Due: {new Date(inv.dueDate).toLocaleDateString()} • {inv.billingMonth}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-bold text-white text-sm">₱{Number(inv.amount).toFixed(2)}</p>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          inv.status === "PAID"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-rose-500/15 text-rose-400"
+                        }`}
+                      >
+                        {inv.status === "PAID" ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                        {inv.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                {(sub.invoices || []).length === 0 && (
+                  <p className="text-xs text-slate-500">Wala pang billing statement records.</p>
+                )}
               </div>
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <h3 className="font-bold text-white text-sm">Statements of Account & Invoices</h3>
-              {sub.invoices?.length === 0 ? (
-                <p className="text-xs text-slate-400">No invoices generated yet.</p>
-              ) : (
-                <div className="space-y-2">
-                  {sub.invoices.map((inv: any) => (
-                    <div key={inv.id} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap justify-between items-center gap-3 text-sm">
-                      <div>
-                        <p className="font-semibold text-white">{inv.description}</p>
-                        <p className="text-xs text-slate-400">
-                          {inv.invoiceNumber} • Due: {new Date(inv.dueDate).toLocaleDateString()}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-white">₱{inv.amount}</span>
-                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${inv.status === "PAID" ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}`}>
-                          {inv.status}
-                        </span>
-                        {inv.status !== "PAID" && (
-                          <button
-                            onClick={() => handleInstantPayMongo(inv.id)}
-                            disabled={payingOnline === inv.id}
-                            className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1"
-                          >
-                            <Zap className="w-3 h-3" />
-                            {payingOnline === inv.id ? "Redirecting..." : "Pay Online (GCash/QRPh)"}
-                          </button>
-                        )}
-                        <Link
-                          href={`/receipt/${inv.id}`}
-                          target="_blank"
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
-                          title="View / Print SOA"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            {/* SUBMIT PAYMENT PROOF */}
+            <form onSubmit={handleProofSubmit} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold text-white text-sm flex items-center gap-2">
+                <Upload className="w-4 h-4 text-blue-400" /> Upload GCash / Bank Payment Proof
+              </h2>
 
-            <div className="grid md:grid-cols-2 gap-6">
-              <form onSubmit={handlePaymentSubmit} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <h3 className="font-bold text-white text-sm flex items-center gap-2">
-                  <Upload className="w-4 h-4 text-emerald-400" /> Upload Manual GCash / Maya Proof
-                </h3>
-                <select required value={selectedInvoiceId} onChange={(e) => setSelectedInvoiceId(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm">
-                  <option value="">Select Unpaid Bill</option>
-                  {sub.invoices?.filter((i: any) => i.status !== "PAID").map((i: any) => (
+              <select
+                value={selectedInvoiceId}
+                onChange={(e) => {
+                  setSelectedInvoiceId(e.target.value);
+                  const found = (sub.invoices || []).find((i: any) => i.id === e.target.value);
+                  if (found) setPayAmount(String(found.amount));
+                }}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              >
+                <option value="">Advance Payment / General Balance</option>
+                {(sub.invoices || [])
+                  .filter((i: any) => i.status !== "PAID")
+                  .map((i: any) => (
                     <option key={i.id} value={i.id}>
-                      {i.invoiceNumber} — ₱{i.amount}
+                      {i.invoiceNumber} — ₱{Number(i.amount).toFixed(2)}
                     </option>
                   ))}
-                </select>
-                <input required placeholder="GCash / Maya Reference Number" value={refNo} onChange={(e) => setRefNo(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm" />
-                <input type="file" accept="image/*" onChange={handleFileChange} className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white" />
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
-                  Submit Payment Proof
-                </button>
-              </form>
+              </select>
 
-              <form onSubmit={handleTicketSubmit} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <h3 className="font-bold text-white text-sm flex items-center gap-2">
-                  <Wrench className="w-4 h-4 text-amber-400" /> Report Internet Issue / Repair Ticket
-                </h3>
-                <select required value={ticketSubject} onChange={(e) => setTicketSubject(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm">
-                  <option value="">Select Issue Type</option>
-                  <option value="LOS / Red Blinking Modem">LOS / Red Blinking Modem</option>
-                  <option value="Slow Connection / High Ping">Slow Connection / High Ping</option>
-                  <option value="Relocation / Rewiring Request">Relocation / Rewiring Request</option>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  type="number"
+                  step="0.01"
+                  placeholder="Amount Paid (₱)"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+                />
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+                >
+                  <option value="GCASH">GCash</option>
+                  <option value="MAYA">Maya</option>
+                  <option value="BANK">Bank Transfer</option>
                 </select>
-                <textarea required rows={3} placeholder="Describe the issue..." value={ticketDesc} onChange={(e) => setTicketDesc(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm" />
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2">
-                  <Send className="w-4 h-4" /> Submit Ticket
-                </button>
-              </form>
+              </div>
+
+              <input
+                required
+                placeholder="Reference Number (e.g. 901234567890)"
+                value={refNo}
+                onChange={(e) => setRefNo(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono"
+              />
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Attach Receipt Screenshot (Optional)</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileUpload}
+                  className="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-200"
+                />
+              </div>
+
+              <button
+                disabled={submittingPay}
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs"
+              >
+                {submittingPay ? "Submitting Proof..." : "Submit Payment Proof"}
+              </button>
+            </form>
+          </div>
+
+          {/* SUPPORT TICKETS */}
+          <div className="grid lg:grid-cols-2 gap-6">
+            <form onSubmit={handleTicketSubmit} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold text-white text-sm flex items-center gap-2">
+                <LifeBuoy className="w-4 h-4 text-purple-400" /> Report Line Issue / Request Support
+              </h2>
+              <select
+                value={ticketCategory}
+                onChange={(e) => setTicketCategory(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              >
+                <option value="LOS / Red Light Blinking">LOS / Red Light Blinking (No Internet)</option>
+                <option value="Slow Connection / High Ping">Slow Connection / High Ping</option>
+                <option value="Change WiFi Name / Password">Change WiFi Name / Password</option>
+                <option value="Modem Relocation / Transfer">Modem Relocation / Transfer</option>
+                <option value="Billing Inquiry">Billing Inquiry</option>
+              </select>
+              <textarea
+                required
+                rows={3}
+                placeholder="Ilagay ang detalye ng concern (e.g. nag-red LOS simula kaninang umaga)..."
+                value={ticketDesc}
+                onChange={(e) => setTicketDesc(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+              />
+              <button
+                disabled={submittingTicket}
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs"
+              >
+                {submittingTicket ? "Sending Ticket..." : "Submit Support Ticket"}
+              </button>
+            </form>
+
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold text-white text-sm">My Recent Support Tickets</h2>
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {(sub.tickets || []).map((t: any) => (
+                  <div key={t.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-white">{t.category}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          t.status === "RESOLVED"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-amber-500/15 text-amber-300"
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </div>
+                    <p className="text-slate-400 mt-1">{t.description}</p>
+                  </div>
+                ))}
+                {(sub.tickets || []).length === 0 && (
+                  <p className="text-xs text-slate-500">Wala pang support tickets.</p>
+                )}
+              </div>
             </div>
           </div>
-        )}
-      </main>
+        </div>
+      )}
     </div>
-  );
-}
-
-export default function ClientPortalPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-slate-950 text-slate-400 p-10 text-center">Loading portal...</div>}>
-      <PortalContent />
-    </Suspense>
   );
 }
