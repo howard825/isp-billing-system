@@ -2,12 +2,22 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Building2, Wifi, Users, Pencil } from "lucide-react";
+import { Building2, Wifi, Users, Pencil, MessageSquare, ShieldCheck, Sliders } from "lucide-react";
+
+const PERMISSION_KEYS = [
+  { key: "MANAGE_SUBSCRIBERS", label: "Edit/Add Subs" },
+  { key: "CUTOFF_RECONNECT", label: "Cut/Reconnect" },
+  { key: "APPROVE_PAYMENTS", label: "Approve Payments" },
+  { key: "GENERATE_BILLS", label: "Generate Bills" },
+  { key: "MANAGE_ROUTERS", label: "MikroTik Ops" },
+];
 
 export default function SettingsPage() {
   const [branches, setBranches] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [tenants, setTenants] = useState<any[]>([]);
+  const [currentUser, setCurrentUser] = useState<any>(null);
   const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
 
   const emptyBranch = {
@@ -20,15 +30,31 @@ export default function SettingsPage() {
     telegramBotToken: "",
     telegramChatId: "",
     smsGatewayUrl: "",
+    smsReminderTpl: "",
+    smsReceiptTpl: "",
     paymongoSecretKey: "",
     genieacsUrl: "",
   };
 
   const [branchForm, setBranchForm] = useState(emptyBranch);
   const [planForm, setPlanForm] = useState({ name: "", price: "", mikrotikProfile: "", branchId: "" });
-  const [userForm, setUserForm] = useState({ name: "", email: "", password: "", role: "STAFF", branchId: "" });
+  const [userForm, setUserForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "STAFF",
+    branchId: "",
+    permissions: [] as string[],
+  });
+
+  const [blastForm, setBlastForm] = useState({ branchId: "", audience: "ALL", message: "" });
+  const [blasting, setBlasting] = useState(false);
 
   const loadAll = async () => {
+    const saved = localStorage.getItem("rms_user");
+    const parsedUser = saved ? JSON.parse(saved) : null;
+    if (parsedUser) setCurrentUser(parsedUser);
+
     const [br, pl, us] = await Promise.all([
       apiFetch("/api/branches"),
       apiFetch("/api/plans"),
@@ -37,6 +63,11 @@ export default function SettingsPage() {
     if (Array.isArray(br)) setBranches(br);
     if (Array.isArray(pl)) setPlans(pl);
     if (Array.isArray(us)) setUsers(us);
+
+    if (parsedUser?.role === "SUPER_ADMIN") {
+      const tn = await apiFetch("/api/admin/tenants");
+      if (Array.isArray(tn)) setTenants(tn);
+    }
   };
 
   useEffect(() => {
@@ -55,6 +86,8 @@ export default function SettingsPage() {
       telegramBotToken: b.telegramBotToken || "",
       telegramChatId: b.telegramChatId || "",
       smsGatewayUrl: b.smsGatewayUrl || "",
+      smsReminderTpl: b.smsReminderTpl || "",
+      smsReceiptTpl: b.smsReceiptTpl || "",
       paymongoSecretKey: b.paymongoSecretKey || "",
       genieacsUrl: b.genieacsUrl || "",
     });
@@ -70,151 +103,359 @@ export default function SettingsPage() {
     loadAll();
   };
 
+  const toggleNewUserPerm = (key: string) => {
+    setUserForm((prev) => ({
+      ...prev,
+      permissions: prev.permissions.includes(key)
+        ? prev.permissions.filter((k) => k !== key)
+        : [...prev.permissions, key],
+    }));
+  };
+
+  const handleSmsBlast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!blastForm.branchId) return alert("Pumili muna ng branch.");
+    setBlasting(true);
+    const res = await apiFetch(`/api/branches/${blastForm.branchId}/sms-blast`, {
+      method: "POST",
+      body: JSON.stringify({ audience: blastForm.audience, message: blastForm.message }),
+    });
+    setBlasting(false);
+    alert(res.message || res.error);
+    if (!res.error) setBlastForm({ ...blastForm, message: "" });
+  };
+
   return (
-    <div className="grid lg:grid-cols-3 gap-6">
-      {/* BRANCHES & ENTERPRISE CONFIG */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-white text-sm flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-emerald-400" />{" "}
-            {editingBranchId ? "Edit Branch Settings" : "Create Branch"}
-          </h3>
-          {editingBranchId && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingBranchId(null);
-                setBranchForm(emptyBranch);
-              }}
-              className="text-xs text-slate-400 hover:text-white"
-            >
-              Cancel
+    <div className="space-y-6">
+      <div className="grid lg:grid-cols-3 gap-6">
+        {/* BRANCHES & ENTERPRISE CONFIG */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-emerald-400" />{" "}
+              {editingBranchId ? "Edit Branch Settings" : "Create Branch"}
+            </h3>
+            {editingBranchId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBranchId(null);
+                  setBranchForm(emptyBranch);
+                }}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleSaveBranch} className="space-y-2.5">
+            <input required placeholder="Branch Name" value={branchForm.name} onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+            <input placeholder="Branch Address" value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+            <input placeholder="GCash Number" value={branchForm.gcashNumber} onChange={(e) => setBranchForm({ ...branchForm, gcashNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-slate-400 uppercase block mb-1">Due Reminder (Days)</label>
+                <input type="number" value={branchForm.dueReminderDays} onChange={(e) => setBranchForm({ ...branchForm, dueReminderDays: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+              </div>
+              <div>
+                <label className="text-[10px] text-amber-400 uppercase block mb-1">Grace Period (Days)</label>
+                <input type="number" value={branchForm.gracePeriodDays} onChange={(e) => setBranchForm({ ...branchForm, gracePeriodDays: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+              </div>
+            </div>
+
+            <input placeholder="Overdue PPPoE Profile (default: OVERDUE)" value={branchForm.overdueProfile} onChange={(e) => setBranchForm({ ...branchForm, overdueProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
+            <input placeholder="Telegram Bot Token" value={branchForm.telegramBotToken} onChange={(e) => setBranchForm({ ...branchForm, telegramBotToken: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+            <input placeholder="Telegram Chat ID" value={branchForm.telegramChatId} onChange={(e) => setBranchForm({ ...branchForm, telegramChatId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+            <input placeholder="SMS Gateway Webhook URL" value={branchForm.smsGatewayUrl} onChange={(e) => setBranchForm({ ...branchForm, smsGatewayUrl: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+            <textarea
+              rows={2}
+              placeholder="Custom Due SMS Template (Vars: {name}, {amount}, {inv}, {due})"
+              value={branchForm.smsReminderTpl}
+              onChange={(e) => setBranchForm({ ...branchForm, smsReminderTpl: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+            />
+            <textarea
+              rows={2}
+              placeholder="Custom Payment Receipt SMS Template (Vars: {name}, {amount}, {inv})"
+              value={branchForm.smsReceiptTpl}
+              onChange={(e) => setBranchForm({ ...branchForm, smsReceiptTpl: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+            />
+            <input type="password" placeholder="PayMongo Secret Key (sk_live_...)" value={branchForm.paymongoSecretKey} onChange={(e) => setBranchForm({ ...branchForm, paymongoSecretKey: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+            <input placeholder="GenieACS NBI URL (e.g. http://192.168.1.50:7557)" value={branchForm.genieacsUrl} onChange={(e) => setBranchForm({ ...branchForm, genieacsUrl: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+
+            <button type="submit" className="w-full py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
+              {editingBranchId ? "Update Branch Settings" : "+ Add Branch"}
             </button>
-          )}
+          </form>
+
+          <div className="space-y-2 pt-2">
+            {branches.map((b) => (
+              <div key={b.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex justify-between items-start gap-2">
+                <div>
+                  <p className="font-bold text-white">{b.name}</p>
+                  <p className="text-slate-400">GCash: {b.gcashNumber || "N/A"} • Grace: {b.gracePeriodDays ?? 3}d</p>
+                  <p className="text-emerald-400 mt-0.5">
+                    Subs: {b._count?.subscribers} • Wall: {b.overdueProfile || "OVERDUE"}
+                  </p>
+                </div>
+                <button onClick={() => startEditBranch(b)} title="Edit Branch" className="p-1.5 rounded-lg bg-slate-900 hover:text-amber-300 text-slate-400">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <form onSubmit={handleSaveBranch} className="space-y-2.5">
-          <input required placeholder="Branch Name" value={branchForm.name} onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input placeholder="Branch Address" value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input placeholder="GCash Number" value={branchForm.gcashNumber} onChange={(e) => setBranchForm({ ...branchForm, gcashNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] text-slate-400 uppercase block mb-1">Due Reminder (Days)</label>
-              <input type="number" value={branchForm.dueReminderDays} onChange={(e) => setBranchForm({ ...branchForm, dueReminderDays: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-            </div>
-            <div>
-              <label className="text-[10px] text-amber-400 uppercase block mb-1">Grace Period (Days)</label>
-              <input type="number" value={branchForm.gracePeriodDays} onChange={(e) => setBranchForm({ ...branchForm, gracePeriodDays: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+        {/* PLANS & SMS BLAST */}
+        <div className="space-y-6">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <Wifi className="w-4 h-4 text-blue-400" /> Internet Plans (MikroTik Profiles)
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiFetch("/api/plans", { method: "POST", body: JSON.stringify(planForm) });
+                setPlanForm({ name: "", price: "", mikrotikProfile: "", branchId: "" });
+                loadAll();
+              }}
+              className="space-y-2.5"
+            >
+              <select required value={planForm.branchId} onChange={(e) => setPlanForm({ ...planForm, branchId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
+                <option value="">Assign to Branch</option>
+                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+              <input required placeholder="Plan Name (e.g. Fiber 50Mbps)" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+              <input required type="number" placeholder="Monthly Price (₱)" value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+              <input required placeholder="Exact MikroTik PPPoE Profile Name" value={planForm.mikrotikProfile} onChange={(e) => setPlanForm({ ...planForm, mikrotikProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
+              <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">+ Add Plan</button>
+            </form>
+            <div className="space-y-2 pt-2">
+              {plans.map((p) => (
+                <div key={p.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center text-xs">
+                  <div>
+                    <p className="font-bold text-white">{p.name} (₱{p.price})</p>
+                    <p className="text-slate-400 font-mono">Profile: {p.mikrotikProfile}</p>
+                  </div>
+                  <span className="text-slate-500">{p.branch?.name}</span>
+                </div>
+              ))}
             </div>
           </div>
 
-          <input placeholder="Overdue PPPoE Profile (default: OVERDUE)" value={branchForm.overdueProfile} onChange={(e) => setBranchForm({ ...branchForm, overdueProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
-          <input placeholder="Telegram Bot Token" value={branchForm.telegramBotToken} onChange={(e) => setBranchForm({ ...branchForm, telegramBotToken: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-          <input placeholder="Telegram Chat ID" value={branchForm.telegramChatId} onChange={(e) => setBranchForm({ ...branchForm, telegramChatId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-          <input placeholder="SMS Gateway Webhook URL" value={branchForm.smsGatewayUrl} onChange={(e) => setBranchForm({ ...branchForm, smsGatewayUrl: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-          <input type="password" placeholder="PayMongo Secret Key (sk_live_...)" value={branchForm.paymongoSecretKey} onChange={(e) => setBranchForm({ ...branchForm, paymongoSecretKey: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-          <input placeholder="GenieACS NBI URL (e.g. http://192.168.1.50:7557)" value={branchForm.genieacsUrl} onChange={(e) => setBranchForm({ ...branchForm, genieacsUrl: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-
-          <button type="submit" className="w-full py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
-            {editingBranchId ? "Update Branch Settings" : "+ Add Branch"}
-          </button>
-        </form>
-
-        <div className="space-y-2 pt-2">
-          {branches.map((b) => (
-            <div key={b.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex justify-between items-start gap-2">
-              <div>
-                <p className="font-bold text-white">{b.name}</p>
-                <p className="text-slate-400">GCash: {b.gcashNumber || "N/A"} • Grace: {b.gracePeriodDays ?? 3}d</p>
-                <p className="text-emerald-400 mt-0.5">
-                  Subs: {b._count?.subscribers} • Wall: {b.overdueProfile || "OVERDUE"}
-                </p>
-              </div>
-              <button onClick={() => startEditBranch(b)} title="Edit Branch" className="p-1.5 rounded-lg bg-slate-900 hover:text-amber-300 text-slate-400">
-                <Pencil className="w-3.5 h-3.5" />
+          {/* BRANCH SMS BLAST */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-emerald-400" /> Branch SMS Blast
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Magpadala ng mass SMS announcement sa mga subscribers ng branch (gamitin ang <code className="text-emerald-400">{"{name}"}</code> o <code className="text-emerald-400">{"{acct}"}</code>).
+            </p>
+            <form onSubmit={handleSmsBlast} className="space-y-2.5">
+              <select
+                required
+                value={blastForm.branchId}
+                onChange={(e) => setBlastForm({ ...blastForm, branchId: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+              >
+                <option value="">Select Branch</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={blastForm.audience}
+                onChange={(e) => setBlastForm({ ...blastForm, audience: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+              >
+                <option value="ALL">All Branch Subscribers</option>
+                <option value="ACTIVE">Active Subscribers Only</option>
+                <option value="DISCONNECTED">Disconnected / Overdue Only</option>
+              </select>
+              <textarea
+                required
+                rows={3}
+                placeholder="Hi {name}, scheduled fiber maintenance tonight 1AM-3AM..."
+                value={blastForm.message}
+                onChange={(e) => setBlastForm({ ...blastForm, message: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+              />
+              <button
+                disabled={blasting}
+                type="submit"
+                className="w-full py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+              >
+                {blasting ? "Sending Blast..." : "Send SMS Blast"}
               </button>
+            </form>
+          </div>
+        </div>
+
+        {/* STAFF & GRANULAR PERMISSIONS */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white text-sm flex items-center gap-2">
+            <Users className="w-4 h-4 text-purple-400" /> Staff Accounts & Permissions
+          </h3>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await apiFetch("/api/users", { method: "POST", body: JSON.stringify(userForm) });
+              setUserForm({ name: "", email: "", password: "", role: "STAFF", branchId: "", permissions: [] });
+              loadAll();
+            }}
+            className="space-y-2.5"
+          >
+            <input required placeholder="Staff Name" value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+            <input required type="email" placeholder="Staff Email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+            <input required type="password" placeholder="Password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+            <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
+              <option value="STAFF">Staff / Collector</option>
+              <option value="BRANCH_ADMIN">Branch Admin</option>
+              <option value="FULL_ADMIN">Full Admin</option>
+            </select>
+            <select value={userForm.branchId} onChange={(e) => setUserForm({ ...userForm, branchId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
+              <option value="">All Branches (Global)</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+
+            <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+              <p className="text-[10px] text-slate-400 uppercase font-semibold flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3 text-purple-400" /> Granular Permissions
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {PERMISSION_KEYS.map((pk) => {
+                  const active = userForm.permissions.includes(pk.key);
+                  return (
+                    <button
+                      type="button"
+                      key={pk.key}
+                      onClick={() => toggleNewUserPerm(pk.key)}
+                      className={`px-2 py-1 rounded text-[10px] font-semibold border ${
+                        active
+                          ? "bg-purple-600/30 border-purple-500 text-purple-200"
+                          : "bg-slate-900 border-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {active ? "✓ " : "+ "}
+                      {pk.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          ))}
+
+            <button type="submit" className="w-full py-2 rounded-xl bg-purple-600 text-white font-bold text-sm">+ Add Staff</button>
+          </form>
+
+          <div className="space-y-2 pt-2">
+            {users.map((u) => {
+              const perms: string[] = Array.isArray(u.permissions) ? u.permissions : [];
+              return (
+                <div key={u.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <p className="font-bold text-white">{u.name}</p>
+                      <p className="text-slate-400">{u.email}</p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-semibold">{u.role}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {PERMISSION_KEYS.map((pk) => {
+                      const hasPerm = perms.includes(pk.key);
+                      return (
+                        <button
+                          key={pk.key}
+                          onClick={async () => {
+                            const nextPerms = hasPerm
+                              ? perms.filter((x) => x !== pk.key)
+                              : [...perms, pk.key];
+                            await apiFetch(`/api/users/${u.id}/permissions`, {
+                              method: "PUT",
+                              body: JSON.stringify({ branchId: u.branch?.id || null, permissions: nextPerms }),
+                            });
+                            loadAll();
+                          }}
+                          className={`px-1.5 py-0.5 rounded text-[10px] ${
+                            hasPerm ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-900 text-slate-500"
+                          }`}
+                        >
+                          {pk.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* PLANS */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="font-bold text-white text-sm flex items-center gap-2">
-          <Wifi className="w-4 h-4 text-blue-400" /> Internet Plans (MikroTik Profiles)
-        </h3>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await apiFetch("/api/plans", { method: "POST", body: JSON.stringify(planForm) });
-            setPlanForm({ name: "", price: "", mikrotikProfile: "", branchId: "" });
-            loadAll();
-          }}
-          className="space-y-2.5"
-        >
-          <select required value={planForm.branchId} onChange={(e) => setPlanForm({ ...planForm, branchId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
-            <option value="">Assign to Branch</option>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-          <input required placeholder="Plan Name (e.g. Fiber 50Mbps)" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input required type="number" placeholder="Monthly Price (₱)" value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input required placeholder="Exact MikroTik PPPoE Profile Name" value={planForm.mikrotikProfile} onChange={(e) => setPlanForm({ ...planForm, mikrotikProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
-          <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">+ Add Plan</button>
-        </form>
-        <div className="space-y-2 pt-2">
-          {plans.map((p) => (
-            <div key={p.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center text-xs">
-              <div>
-                <p className="font-bold text-white">{p.name} (₱{p.price})</p>
-                <p className="text-slate-400 font-mono">Profile: {p.mikrotikProfile}</p>
-              </div>
-              <span className="text-slate-500">{p.branch?.name}</span>
-            </div>
-          ))}
+      {/* SUPER ADMIN MODULAR TENANT ADD-ONS */}
+      {currentUser?.role === "SUPER_ADMIN" && tenants.length > 0 && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white text-sm flex items-center gap-2">
+            <Sliders className="w-4 h-4 text-amber-400" /> Super Admin: ISP Tenant Add-Ons (+Extra Routers & Custom Domain)
+          </h3>
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {tenants.map((t) => (
+              <form
+                key={t.id}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  const res = await apiFetch(`/api/admin/tenants/${t.id}/addons`, {
+                    method: "PUT",
+                    body: JSON.stringify({
+                      extraRouters: Number(fd.get("extraRouters") || 0),
+                      customDomain: fd.get("customDomain") || null,
+                    }),
+                  });
+                  alert(res.message || res.error);
+                  loadAll();
+                }}
+                className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs"
+              >
+                <div className="flex justify-between items-center">
+                  <p className="font-bold text-white">{t.companyName}</p>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
+                    {t.planTier}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block">+Extra Routers</label>
+                    <input
+                      name="extraRouters"
+                      type="number"
+                      min="0"
+                      defaultValue={t.extraRouters || 0}
+                      className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block">Custom Domain</label>
+                    <input
+                      name="customDomain"
+                      placeholder="billing.clientisp.ph"
+                      defaultValue={t.customDomain || ""}
+                      className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+                <button type="submit" className="w-full py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-xs">
+                  Save Add-Ons
+                </button>
+              </form>
+            ))}
+          </div>
         </div>
-      </div>
-
-      {/* STAFF */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="font-bold text-white text-sm flex items-center gap-2">
-          <Users className="w-4 h-4 text-purple-400" /> Staff Accounts & RBAC Roles
-        </h3>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await apiFetch("/api/users", { method: "POST", body: JSON.stringify(userForm) });
-            setUserForm({ name: "", email: "", password: "", role: "STAFF", branchId: "" });
-            loadAll();
-          }}
-          className="space-y-2.5"
-        >
-          <input required placeholder="Staff Name" value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input required type="email" placeholder="Staff Email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <input required type="password" placeholder="Password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-          <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
-            <option value="STAFF">Staff / Collector</option>
-            <option value="BRANCH_ADMIN">Branch Admin</option>
-            <option value="FULL_ADMIN">Full Admin</option>
-          </select>
-          <select value={userForm.branchId} onChange={(e) => setUserForm({ ...userForm, branchId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
-            <option value="">All Branches (Global)</option>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-          <button type="submit" className="w-full py-2 rounded-xl bg-purple-600 text-white font-bold text-sm">+ Add Staff</button>
-        </form>
-        <div className="space-y-2 pt-2">
-          {users.map((u) => (
-            <div key={u.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center text-xs">
-              <div>
-                <p className="font-bold text-white">{u.name}</p>
-                <p className="text-slate-400">{u.email}</p>
-              </div>
-              <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-semibold">{u.role}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

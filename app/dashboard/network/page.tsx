@@ -27,6 +27,7 @@ export default function NetworkOpsPage() {
   const [ponNodes, setPonNodes] = useState<any[]>([]);
   const [testData, setTestData] = useState<Record<string, any>>({});
   const [secretsData, setSecretsData] = useState<Record<string, any[]>>({});
+  const [floatingData, setFloatingData] = useState<Record<string, any[]>>({});
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [provisioningId, setProvisioningId] = useState<string | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
@@ -96,6 +97,12 @@ export default function NetworkOpsPage() {
   const pullSecrets = async (id: string) => {
     const res = await apiFetch(`/api/routers/${id}/secrets`);
     if (Array.isArray(res)) setSecretsData((p) => ({ ...p, [id]: res }));
+    else alert(res.error);
+  };
+
+  const auditFloating = async (id: string) => {
+    const res = await apiFetch(`/api/routers/${id}/floating-clients`);
+    if (Array.isArray(res)) setFloatingData((p) => ({ ...p, [id]: res }));
     else alert(res.error);
   };
 
@@ -246,6 +253,12 @@ export default function NetworkOpsPage() {
                       Read Secrets
                     </button>
                     <button
+                      onClick={() => auditFloating(r.id)}
+                      className="px-3 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 text-xs font-semibold"
+                    >
+                      Audit Floating
+                    </button>
+                    <button
                       onClick={() => startEditRouter(r)}
                       title="Edit Router"
                       className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300"
@@ -299,6 +312,42 @@ export default function NetworkOpsPage() {
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {floatingData[r.id] && (
+                  <div className="p-3 rounded-xl bg-slate-950 border border-purple-500/30 text-xs space-y-2">
+                    <p className="font-bold text-purple-300">
+                      Unbilled Floating PPPoE Clients on MikroTik ({floatingData[r.id].length}):
+                    </p>
+                    {floatingData[r.id].length === 0 ? (
+                      <p className="text-slate-400">
+                        Lahat ng PPPoE secrets sa router na ito ay naka-register na sa billing.
+                      </p>
+                    ) : (
+                      <div className="max-h-40 overflow-y-auto space-y-1.5">
+                        {floatingData[r.id].map((fc: any) => (
+                          <div key={fc.name} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-lg">
+                            <span className="font-mono text-slate-200">
+                              {fc.name} ({fc.profile}) {fc.isOnline ? "• ONLINE" : ""}
+                            </span>
+                            <button
+                              onClick={async () => {
+                                const res = await apiFetch(`/api/routers/${r.id}/import-single`, {
+                                  method: "POST",
+                                  body: JSON.stringify(fc),
+                                });
+                                alert(res.message || res.error);
+                                auditFloating(r.id);
+                              }}
+                              className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px]"
+                            >
+                              + Import
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

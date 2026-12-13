@@ -125,6 +125,23 @@ export default function SubscribersPage() {
     else alert(`Prorated Invoice Created: ${res.invoiceNumber} — ₱${res.amount}`);
   };
 
+  const scheduleAdjustment = async (s: any) => {
+    const raw = prompt(
+      `Enter Scheduled Billing Adjustment (₱) for ${s.fullName} on next monthly bill:\n(Use negative for rebate/discount e.g. -200, or positive for add-on fee e.g. 150)`
+    );
+    if (raw === null || raw.trim() === "") return;
+    const amount = Number(raw);
+    if (isNaN(amount)) return alert("Invalid number.");
+    const note = prompt("Reason / Note (e.g. Outage rebate, router fee):") || "";
+
+    const res = await apiFetch(`/api/subscribers/${s.id}/schedule-adjustment`, {
+      method: "POST",
+      body: JSON.stringify({ amount, note }),
+    });
+    alert(res.message || res.error);
+    loadAll();
+  };
+
   const checkOnuSignal = async (id: string) => {
     setOnuDiag((p) => ({ ...p, [id]: { loading: true } }));
     const res = await apiFetch(`/api/subscribers/${id}/onu-diagnostics`);
@@ -269,6 +286,11 @@ export default function SubscribersPage() {
                           <p className="text-xs text-slate-400">
                             {s.accountNumber} • <span className="text-emerald-400 font-semibold">Due: {s.billingDay}th</span>
                             {s.onuSerial && <span className="ml-1.5 font-mono text-[10px] text-blue-400">[{s.onuSerial}]</span>}
+                            {s.scheduledAdj !== 0 && s.scheduledAdj != null && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">
+                                Next Adj: {s.scheduledAdj > 0 ? `+₱${s.scheduledAdj}` : `-₱${Math.abs(s.scheduledAdj)}`}
+                              </span>
+                            )}
                           </p>
                         </td>
                         <td className="py-3 px-2">
@@ -283,20 +305,27 @@ export default function SubscribersPage() {
                         <td className="py-3 px-2 text-right">
                           <div className="inline-flex items-center gap-1">
                             <button
-                                onClick={async () => {
-                                    const amt = prompt(`Enter Advance Payment amount (₱) for ${s.fullName}:`);
-                                    if (!amt) return;
-                                    const res = await apiFetch(`/api/subscribers/${s.id}/advance-payment`, {
-                                    method: "POST",
-                                    body: JSON.stringify({ amount: Number(amt) }),
-                                    });
-                                    alert(res.message || res.error);
-                                    loadAll();
-                                }}
-                                title="Add Advance Payment Credit"
-                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-500/20 text-emerald-400 text-[10px] font-bold"
+                              onClick={async () => {
+                                const amt = prompt(`Enter Advance Payment amount (₱) for ${s.fullName}:`);
+                                if (!amt) return;
+                                const res = await apiFetch(`/api/subscribers/${s.id}/advance-payment`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ amount: Number(amt) }),
+                                });
+                                alert(res.message || res.error);
+                                loadAll();
+                              }}
+                              title="Add Advance Payment Credit"
+                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-500/20 text-emerald-400 text-[10px] font-bold"
                             >
-                                +₱{s.balance > 0 ? s.balance : "Adv"}
+                              +₱{s.balance > 0 ? s.balance : "Adv"}
+                            </button>
+                            <button
+                              onClick={() => scheduleAdjustment(s)}
+                              title="Schedule Next Bill Rebate or Adjustment"
+                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-500/20 text-amber-300 text-[10px] font-bold"
+                            >
+                              Adj
                             </button>
                             <button onClick={() => generateProrated(s.id, s.fullName)} title="Generate Prorated First Bill" className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-500/20 hover:text-blue-300 text-slate-300">
                               <Calculator className="w-3.5 h-3.5" />

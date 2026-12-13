@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
-import { LayoutDashboard, Users, Receipt, Router, Settings, LogOut, Building2 } from "lucide-react";
+import { LayoutDashboard, Users, Receipt, Router, Settings, LogOut, Building2, MapPin } from "lucide-react";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -36,6 +36,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/subscribers", label: "Subscribers & Apps", icon: Users },
     { href: "/dashboard/billing", label: "Billing & Proofs", icon: Receipt },
     { href: "/dashboard/network", label: "MikroTik & PON", icon: Router },
+    { href: "/dashboard/map", label: "Coverage Map", icon: MapPin },
     { href: "/dashboard/settings", label: "Branches & Plans", icon: Settings },
     ...(user.role === "SUPER_ADMIN"
       ? [{ href: "/dashboard/tenants", label: "SaaS Tenants", icon: Building2 }]
