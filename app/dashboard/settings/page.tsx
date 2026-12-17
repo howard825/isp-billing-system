@@ -19,6 +19,7 @@ export default function SettingsPage() {
   const [tenants, setTenants] = useState<any[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
 
   const [storefrontForm, setStorefrontForm] = useState({
     companyName: "",
@@ -153,6 +154,17 @@ export default function SettingsPage() {
       smsReceiptTpl: b.smsReceiptTpl || "",
       paymongoSecretKey: b.paymongoSecretKey || "",
       genieacsUrl: b.genieacsUrl || "",
+    });
+  };
+
+  const startEditPlan = (p: any) => {
+    setEditingPlanId(p.id);
+    setPlanForm({
+      name: p.name || "",
+      price: String(p.price ?? 0),
+      mikrotikProfile: p.mikrotikProfile || "",
+      rateLimit: "",
+      branchId: p.branchId || p.branch?.id || "",
     });
   };
 
@@ -366,17 +378,39 @@ export default function SettingsPage() {
         {/* PLANS & SMS BLAST */}
         <div className="space-y-6">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h3 className="font-bold text-white text-sm flex items-center gap-2">
-              <Wifi className="w-4 h-4 text-blue-400" /> Internet Plans (2-Way MikroTik Profile Sync)
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-white text-sm flex items-center gap-2">
+                <Wifi className="w-4 h-4 text-blue-400" />{" "}
+                {editingPlanId ? "Edit Internet Plan & Price" : "Internet Plans (2-Way MikroTik Profile Sync)"}
+              </h3>
+              {editingPlanId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPlanId(null);
+                    setPlanForm({ name: "", price: "", mikrotikProfile: "", rateLimit: "", branchId: "" });
+                  }}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const res = await apiFetch("/api/plans/push-to-mikrotik", {
-                  method: "POST",
-                  body: JSON.stringify(planForm),
-                });
-                if (res.message) alert(res.message);
+                const res = editingPlanId
+                  ? await apiFetch(`/api/plans/${editingPlanId}`, {
+                      method: "PUT",
+                      body: JSON.stringify(planForm),
+                    })
+                  : await apiFetch("/api/plans/push-to-mikrotik", {
+                      method: "POST",
+                      body: JSON.stringify(planForm),
+                    });
+                if (res?.message) alert(res.message);
+                if (res?.error) alert(res.error);
+                setEditingPlanId(null);
                 setPlanForm({ name: "", price: "", mikrotikProfile: "", rateLimit: "", branchId: "" });
                 loadAll();
               }}
@@ -389,17 +423,31 @@ export default function SettingsPage() {
               <input required placeholder="Plan Name (e.g. Fiber 50Mbps)" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
               <input required type="number" placeholder="Monthly Price (₱)" value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
               <input required placeholder="Exact MikroTik PPPoE Profile Name" value={planForm.mikrotikProfile} onChange={(e) => setPlanForm({ ...planForm, mikrotikProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
-              <input placeholder="Rate Limit (e.g. 50M/50M - auto-creates profile)" value={planForm.rateLimit} onChange={(e) => setPlanForm({ ...planForm, rateLimit: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-              <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">+ Add Plan & Push to MikroTik</button>
+              {!editingPlanId && (
+                <input placeholder="Rate Limit (e.g. 50M/50M - auto-creates profile)" value={planForm.rateLimit} onChange={(e) => setPlanForm({ ...planForm, rateLimit: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+              )}
+              <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold text-sm">
+                {editingPlanId ? "Update Plan & Price" : "+ Add Plan & Push to MikroTik"}
+              </button>
             </form>
             <div className="space-y-2 pt-2">
               {plans.map((p) => (
-                <div key={p.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center text-xs">
+                <div key={p.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center gap-2 text-xs">
                   <div>
                     <p className="font-bold text-white">{p.name} (₱{p.price})</p>
                     <p className="text-slate-400 font-mono">Profile: {p.mikrotikProfile}</p>
                   </div>
-                  <span className="text-slate-500">{p.branch?.name}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-slate-500">{p.branch?.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => startEditPlan(p)}
+                      title="Edit Plan & Price"
+                      className="p-1.5 rounded-lg bg-slate-900 hover:text-amber-300 text-slate-400"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
