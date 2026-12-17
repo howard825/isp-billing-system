@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { Search, Eye } from "lucide-react";
 
 export default function BillingPage() {
   const [subscribers, setSubscribers] = useState<any[]>([]);
@@ -13,6 +14,7 @@ export default function BillingPage() {
   const [monthLabel, setMonthLabel] = useState("December 2026");
   const [otc, setOtc] = useState({ subscriberId: "", amount: "", description: "Installation Fee", dueDate: "" });
   const [exp, setExp] = useState({ branchId: "", title: "", amount: "", category: "Bandwidth" });
+  const [searchQuery, setSearchQuery] = useState("");
 
   const loadAll = async () => {
     const [subs, br, inv, pay, ex] = await Promise.all([
@@ -63,6 +65,17 @@ export default function BillingPage() {
     setExp({ branchId: "", title: "", amount: "", category: "Bandwidth" });
     loadAll();
   };
+
+  const filteredInvoices = invoices.filter((inv: any) => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      String(inv.invoiceNumber || "").toLowerCase().includes(q) ||
+      String(inv.subscriber?.fullName || "").toLowerCase().includes(q) ||
+      String(inv.subscriber?.accountNumber || "").toLowerCase().includes(q) ||
+      String(inv.status || "").toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="grid lg:grid-cols-3 gap-6">
@@ -208,7 +221,19 @@ export default function BillingPage() {
         </div>
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-          <h3 className="font-bold text-white text-sm mb-3">Invoices & Expenses Summary</h3>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h3 className="font-bold text-white text-sm">Invoices & Expenses Summary</h3>
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search invoice, client, or status..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400 uppercase border-b border-slate-800">
@@ -217,15 +242,26 @@ export default function BillingPage() {
                   <th className="py-2">Client</th>
                   <th className="py-2">Amount</th>
                   <th className="py-2">Status</th>
+                  <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
-                {invoices.map((inv) => (
+                {filteredInvoices.map((inv) => (
                   <tr key={inv.id}>
                     <td className="py-2 font-mono">{inv.invoiceNumber}</td>
                     <td className="py-2">{inv.subscriber?.fullName}</td>
                     <td className="py-2 font-bold">₱{inv.amount}</td>
                     <td className="py-2">{inv.status}</td>
+                    <td className="py-2 text-right">
+                      <a
+                        href={`/receipt/${inv.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-[11px] font-semibold"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View SI
+                      </a>
+                    </td>
                   </tr>
                 ))}
               </tbody>

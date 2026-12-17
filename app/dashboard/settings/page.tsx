@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Building2, Wifi, Users, Pencil, MessageSquare, ShieldCheck, Sliders } from "lucide-react";
+import { Building2, Wifi, Users, Pencil, MessageSquare, ShieldCheck, Sliders, Image as ImageIcon } from "lucide-react";
 
 const PERMISSION_KEYS = [
   { key: "MANAGE_SUBSCRIBERS", label: "Edit/Add Subs" },
@@ -19,6 +19,15 @@ export default function SettingsPage() {
   const [tenants, setTenants] = useState<any[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
+
+  const [storefrontForm, setStorefrontForm] = useState({
+    companyName: "",
+    logoUrl: "",
+    heroTitle: "",
+    heroSubtitle: "",
+    androidAppUrl: "",
+  });
+  const [savingBrand, setSavingBrand] = useState(false);
 
   const emptyBranch = {
     name: "",
@@ -59,7 +68,14 @@ export default function SettingsPage() {
   const loadAll = async () => {
     const saved = localStorage.getItem("rms_user");
     const parsedUser = saved ? JSON.parse(saved) : null;
-    if (parsedUser) setCurrentUser(parsedUser);
+    if (parsedUser) {
+      setCurrentUser(parsedUser);
+      setStorefrontForm((prev) => ({
+        ...prev,
+        companyName: prev.companyName || parsedUser.tenant?.companyName || "",
+        logoUrl: prev.logoUrl || parsedUser.tenant?.logoUrl || "",
+      }));
+    }
 
     const [br, pl, us] = await Promise.all([
       apiFetch("/api/branches"),
@@ -79,6 +95,47 @@ export default function SettingsPage() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      return alert("Masyadong malaki ang logo (max 1MB).");
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setStorefrontForm((prev) => ({ ...prev, logoUrl: String(reader.result || "") }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveStorefront = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingBrand(true);
+    const res = await apiFetch("/api/tenant/storefront", {
+      method: "PUT",
+      body: JSON.stringify(storefrontForm),
+    });
+    setSavingBrand(false);
+    if (res?.error) {
+      alert(res.error);
+    } else {
+      alert("Brand logo & storefront settings saved! Makikita na ito sa Sales Invoice, Client Portal, at Storefront.");
+      if (currentUser?.tenant) {
+        const updatedUser = {
+          ...currentUser,
+          tenant: {
+            ...currentUser.tenant,
+            companyName: storefrontForm.companyName,
+            logoUrl: storefrontForm.logoUrl,
+          },
+        };
+        setCurrentUser(updatedUser);
+        localStorage.setItem("rms_user", JSON.stringify(updatedUser));
+      }
+      loadAll();
+    }
+  };
 
   const startEditBranch = (b: any) => {
     setEditingBranchId(b.id);
@@ -133,6 +190,97 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      {/* ISP BRANDING, LOGO & STOREFRONT SETTINGS */}
+      <form
+        onSubmit={handleSaveStorefront}
+        className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-emerald-400" /> ISP Brand Logo & Storefront Settings
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Ang logo na ia-upload mo rito ay automatic na lilitaw sa iyong <strong>Sales Invoice / Official Receipt (SI)</strong>, Client Portal, at public storefront.
+            </p>
+          </div>
+          {storefrontForm.logoUrl && (
+            <div className="p-2 bg-slate-950 border border-slate-800 rounded-xl flex items-center gap-3">
+              <img
+                src={storefrontForm.logoUrl}
+                alt="ISP Logo Preview"
+                className="h-10 w-auto object-contain"
+              />
+              <button
+                type="button"
+                onClick={() => setStorefrontForm((prev) => ({ ...prev, logoUrl: "" }))}
+                className="text-[10px] text-rose-400 hover:text-rose-300 font-semibold"
+              >
+                Remove
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">Company / ISP Name</label>
+            <input
+              required
+              placeholder="e.g. SwifftNet Fiber"
+              value={storefrontForm.companyName}
+              onChange={(e) => setStorefrontForm({ ...storefrontForm, companyName: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">Upload Logo (PNG/JPG, max 1MB)</label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleLogoUpload}
+              className="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">Or Direct Logo Image URL</label>
+            <input
+              placeholder="https://example.com/logo.png"
+              value={storefrontForm.logoUrl}
+              onChange={(e) => setStorefrontForm({ ...storefrontForm, logoUrl: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+            />
+          </div>
+          <input
+            placeholder="Storefront Hero Title (Optional)"
+            value={storefrontForm.heroTitle}
+            onChange={(e) => setStorefrontForm({ ...storefrontForm, heroTitle: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+          />
+          <input
+            placeholder="Storefront Hero Subtitle (Optional)"
+            value={storefrontForm.heroSubtitle}
+            onChange={(e) => setStorefrontForm({ ...storefrontForm, heroSubtitle: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+          />
+          <div className="flex gap-2">
+            <input
+              placeholder="Android App Download URL (Optional)"
+              value={storefrontForm.androidAppUrl}
+              onChange={(e) => setStorefrontForm({ ...storefrontForm, androidAppUrl: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+            />
+            <button
+              type="submit"
+              disabled={savingBrand}
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs whitespace-nowrap"
+            >
+              {savingBrand ? "Saving..." : "Save Branding"}
+            </button>
+          </div>
+        </div>
+      </form>
+
       <div className="grid lg:grid-cols-3 gap-6">
         {/* BRANCHES & ENTERPRISE CONFIG */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
