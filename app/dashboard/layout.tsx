@@ -4,7 +4,17 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
-import { LayoutDashboard, Users, Receipt, Router, Settings, LogOut, Building2, MapPin } from "lucide-react";
+import {
+  LayoutDashboard,
+  Users,
+  Receipt,
+  Router,
+  Settings,
+  LogOut,
+  Building2,
+  MapPin,
+  UserCircle2,
+} from "lucide-react";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -19,7 +29,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } else {
       setUser(JSON.parse(savedUser));
     }
-  }, [router]);
+  }, [router, pathname]);
 
   const handleLogout = () => {
     localStorage.removeItem("rms_token");
@@ -28,7 +38,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   if (!user) {
-    return <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">Verifying session...</div>;
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">
+        Verifying session...
+      </div>
+    );
   }
 
   const navItems = [
@@ -38,10 +52,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/network", label: "MikroTik & PON", icon: Router },
     { href: "/dashboard/map", label: "Coverage Map", icon: MapPin },
     { href: "/dashboard/settings", label: "Branches & Plans", icon: Settings },
+    { href: "/dashboard/profile", label: "My Profile", icon: UserCircle2 },
     ...(user.role === "SUPER_ADMIN"
       ? [{ href: "/dashboard/tenants", label: "SaaS Tenants", icon: Building2 }]
       : []),
   ];
+
+  const initials = (user.name || "U")
+    .split(" ")
+    .map((n: string) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -69,12 +91,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <div className="flex items-center gap-3 self-start md:self-auto">
-            <div className="text-right">
-              <p className="text-xs font-bold text-white">{user.tenant?.companyName || user.name}</p>
-              <p className="text-[10px] text-emerald-400 uppercase">
-                {user.role} • {user.tenant?.planTier || "STARTER"}
-              </p>
-            </div>
+            <Link
+              href="/dashboard/profile"
+              title="Open My Profile"
+              className="flex items-center gap-2.5 group"
+            >
+              <div className="text-right">
+                <p className="text-xs font-bold text-white group-hover:text-emerald-400 transition">
+                  {user.tenant?.companyName || user.name}
+                </p>
+                <p className="text-[10px] text-emerald-400 uppercase">
+                  {user.role} • {user.tenant?.planTier || "STARTER"}
+                </p>
+              </div>
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name || "Avatar"}
+                  className="w-9 h-9 rounded-full object-cover border border-emerald-500/60"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center text-xs font-bold">
+                  {initials}
+                </div>
+              )}
+            </Link>
+
             <button
               onClick={handleLogout}
               title="Sign Out"
