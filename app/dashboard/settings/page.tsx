@@ -100,8 +100,8 @@ export default function SettingsPage() {
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      return alert("Masyadong malaki ang logo (max 1MB).");
+    if (file.size > 5 * 1024 * 1024) {
+      return alert("Masyadong malaki ang logo (max 5MB).");
     }
     const reader = new FileReader();
     reader.onloadend = () => {
@@ -246,7 +246,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label className="text-[10px] text-slate-400 uppercase block mb-1">Upload Logo (PNG/JPG, max 1MB)</label>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">Upload Logo (PNG/JPG, max 5MB)</label>
             <input
               type="file"
               accept="image/*"
