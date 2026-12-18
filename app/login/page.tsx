@@ -7,11 +7,11 @@ import { apiFetch } from "@/lib/api";
 import { Lock, CheckCircle2, Upload } from "lucide-react";
 
 const PLAN_PRICES: Record<string, string> = {
-  STARTER: "143.41",
-  BASIC: "284.15",
-  BUSINESS: "562.96",
-  PRO: "836.41",
-  ENTERPRISE: "1380.59",
+  STARTER: "200",
+  BASIC: "500",
+  BUSINESS: "1200",
+  PRO: "2300",
+  ENTERPRISE: "3000",
 };
 
 export default function LoginPage() {
@@ -32,7 +32,7 @@ export default function LoginPage() {
   const [pendingPayment, setPendingPayment] = useState(false);
   const [payForm, setPayForm] = useState({
     referenceNo: "",
-    amount: "143.41",
+    amount: "200",
     proofImage: "",
   });
   const [submittingPay, setSubmittingPay] = useState(false);
@@ -109,7 +109,7 @@ export default function LoginPage() {
           "Naipadala na ang proof of payment sa billing@swifftnet.site! Hintayin na lang ang activation ng iyong workspace."
       );
       setPendingPayment(false);
-      setPayForm({ referenceNo: "", amount: "143.41", proofImage: "" });
+      setPayForm({ referenceNo: "", amount: "200", proofImage: "" });
       setMode("login");
     }
   };
@@ -291,11 +291,11 @@ export default function LoginPage() {
                     onChange={(e) => setForm({ ...form, planTier: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
                   >
-                    <option value="STARTER">Starter — ₱143.41/mo (100 subs, 1 MikroTik)</option>
-                    <option value="BASIC">Basic — ₱284.15/mo (500 subs, 3 MikroTik)</option>
-                    <option value="BUSINESS">Business — ₱562.96/mo (1,000 subs, 5 MikroTik)</option>
-                    <option value="PRO">Pro — ₱836.41/mo (2,000 subs, 8 MikroTik)</option>
-                    <option value="ENTERPRISE">Enterprise — ₱1,380.59/mo (5,000 subs, 10 MikroTik)</option>
+                    <option value="STARTER">Starter — ₱200/mo (100 subs, 1 MikroTik)</option>
+                    <option value="BASIC">Basic — ₱500/mo (500 subs, 3 MikroTik)</option>
+                    <option value="BUSINESS">Business — ₱1,200/mo (1,000 subs, 5 MikroTik)</option>
+                    <option value="PRO">Pro — ₱2,300/mo (2,000 subs, 8 MikroTik)</option>
+                    <option value="ENTERPRISE">Enterprise — ₱3,000/mo (5,000 subs, 10 MikroTik)</option>
                   </select>
                 </>
               )}

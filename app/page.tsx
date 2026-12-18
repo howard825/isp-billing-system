@@ -185,11 +185,11 @@ export default function LandingPage() {
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {[
-            { name: "Starter", price: "₱143.41", subs: "100 subscribers", routers: "1 MikroTik" },
-            { name: "Basic", price: "₱284.15", subs: "500 subscribers", routers: "3 MikroTik" },
-            { name: "Business", price: "₱562.96", subs: "1,000 subscribers", routers: "5 MikroTik", popular: true },
-            { name: "Pro", price: "₱836.41", subs: "2,000 subscribers", routers: "8 MikroTik" },
-            { name: "Enterprise", price: "₱1,380.59", subs: "5,000 subscribers", routers: "10 MikroTik" },
+            { name: "Starter", price: "₱200", subs: "100 subscribers", routers: "1 MikroTik" },
+            { name: "Basic", price: "₱500", subs: "500 subscribers", routers: "3 MikroTik" },
+            { name: "Business", price: "₱1,200", subs: "1,000 subscribers", routers: "5 MikroTik", popular: true },
+            { name: "Pro", price: "₱2,300", subs: "2,000 subscribers", routers: "8 MikroTik" },
+            { name: "Enterprise", price: "₱3,000", subs: "5,000 subscribers", routers: "10 MikroTik" },
           ].map((tier) => (
             <div
               key={tier.name}
