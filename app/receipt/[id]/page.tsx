@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { Printer, ArrowLeft } from "lucide-react";
 
-export default function ReceiptPage() {
+function ReceiptContent() {
   const params = useParams();
   const id = String(params?.id || "");
   const [data, setData] = useState<any>(null);
@@ -282,5 +282,19 @@ export default function ReceiptPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function ReceiptPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center text-sm">
+          Loading Statement of Account...
+        </div>
+      }
+    >
+      <ReceiptContent />
+    </Suspense>
   );
 }
