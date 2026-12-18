@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
-import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock } from "lucide-react";
+import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock, ExternalLink } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
@@ -278,7 +278,7 @@ export default function ClientPortalPage() {
                         setPayAmount(String(inv.amount));
                       }
                     }}
-                    className={`p-3.5 rounded-xl bg-slate-950 border flex justify-between items-center text-xs ${
+                    className={`p-3.5 rounded-xl bg-slate-950 border flex justify-between items-center text-xs transition ${
                       inv.status !== "PAID"
                         ? "border-amber-500/30 cursor-pointer hover:border-emerald-500/50"
                         : "border-slate-800"
@@ -289,11 +289,20 @@ export default function ClientPortalPage() {
                       <p className="text-slate-400">
                         Due: {new Date(inv.dueDate).toLocaleDateString()} • {inv.billingMonth}
                       </p>
+                      <a
+                        href={`/receipt/${inv.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 underline"
+                      >
+                        <ExternalLink className="w-3 h-3" /> View SI / Statement
+                      </a>
                     </div>
                     <div className="text-right">
                       <p className="font-bold text-white text-sm">₱{Number(inv.amount).toFixed(2)}</p>
                       <span
-                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full mt-1 ${
                           inv.status === "PAID"
                             ? "bg-emerald-500/15 text-emerald-400"
                             : "bg-rose-500/15 text-rose-400"
