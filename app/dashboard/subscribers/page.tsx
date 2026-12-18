@@ -57,6 +57,8 @@ export default function SubscribersPage() {
     branchId: "",
     planId: "",
     routerId: "",
+    isFree: false,
+    freeReason: "",
   };
 
   const [form, setForm] = useState(emptyForm);
@@ -108,6 +110,8 @@ export default function SubscribersPage() {
       branchId: s.branchId || "",
       planId: s.planId || "",
       routerId: s.routerId || "",
+      isFree: Boolean(s.isFree),
+      freeReason: s.freeReason || "",
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -125,7 +129,12 @@ export default function SubscribersPage() {
 
     const res = await apiFetch(endpoint, {
       method,
-      body: JSON.stringify({ ...form, billingDay: Number(form.billingDay) }),
+      body: JSON.stringify({
+        ...form,
+        billingDay: Number(form.billingDay) || 15,
+        isFree: Boolean(form.isFree),
+        freeReason: form.isFree ? form.freeReason : null,
+      }),
     });
 
     setLoading(false);
@@ -277,6 +286,30 @@ export default function SubscribersPage() {
               <input required type="number" min="1" max="31" value={form.billingDay} onChange={(e) => setForm({ ...form, billingDay: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-bold text-emerald-300" />
             </div>
           </div>
+
+          {/* FREE / COMPLIMENTARY ACCOUNT TOGGLE */}
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(form.isFree)}
+                onChange={(e) => setForm({ ...form, isFree: e.target.checked })}
+                className="rounded border-slate-600"
+              />
+              <span className="font-semibold text-sky-400">
+                Free / Complimentary Account (Exempt from Billing & Auto-Cut)
+              </span>
+            </label>
+            {form.isFree && (
+              <input
+                placeholder="Reason / Note (e.g. Owner House, Staff, Barangay Hall)"
+                value={form.freeReason}
+                onChange={(e) => setForm({ ...form, freeReason: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs"
+              />
+            )}
+          </div>
+
           <input required placeholder="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
           <div className="grid grid-cols-2 gap-2">
             <input placeholder="GPS (Lat, Lng)" value={form.coordinates} onChange={(e) => setForm({ ...form, coordinates: e.target.value })} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
@@ -359,10 +392,22 @@ export default function SubscribersPage() {
                         <td className="py-3 px-2">
                           <p className="font-semibold text-white">
                             {s.fullName} {s.nickname && <span className="text-xs text-emerald-400">({s.nickname})</span>}
+                            {s.isFree && (
+                              <span
+                                title={s.freeReason || "Free / Complimentary"}
+                                className="ml-2 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30 text-[10px] font-bold uppercase"
+                              >
+                                FREE
+                              </span>
+                            )}
                           </p>
                           <p className="text-xs text-slate-400">
                             {s.accountNumber} • <span className="font-mono text-slate-300">{s.pppoeUsername}</span> •{" "}
-                            <span className="text-emerald-400 font-semibold">Due: {s.billingDay}th</span>
+                            {s.isFree ? (
+                              <span className="text-sky-400 font-semibold">Exempt from Billing</span>
+                            ) : (
+                              <span className="text-emerald-400 font-semibold">Due: {s.billingDay}th</span>
+                            )}
                           </p>
                           <p className="text-[11px] text-slate-500">
                             {s.plan?.name}
