@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Building2, Wifi, Users, Pencil, MessageSquare, ShieldCheck, Sliders, Image as ImageIcon } from "lucide-react";
+import { Building2, Wifi, Users, Pencil, Trash2, MessageSquare, ShieldCheck, Sliders, Image as ImageIcon } from "lucide-react";
 
 const PERMISSION_KEYS = [
   { key: "MANAGE_SUBSCRIBERS", label: "Edit/Add Subs" },
@@ -166,6 +166,23 @@ export default function SettingsPage() {
       rateLimit: "",
       branchId: p.branchId || p.branch?.id || "",
     });
+  };
+
+  const handleDeletePlan = async (plan: any) => {
+    if (!confirm(`Sigurado ka bang gusto mong i-delete ang plan "${plan.name}"?`)) return;
+    const res = await apiFetch(`/api/plans/${plan.id}`, {
+      method: "DELETE",
+    });
+    if (res?.error) {
+      alert(res.error);
+      return;
+    }
+    alert(res?.message || "Plan deleted!");
+    if (editingPlanId === plan.id) {
+      setEditingPlanId(null);
+      setPlanForm({ name: "", price: "", mikrotikProfile: "", rateLimit: "", branchId: "" });
+    }
+    loadAll();
   };
 
   const handleSaveBranch = async (e: React.FormEvent) => {
@@ -437,8 +454,8 @@ export default function SettingsPage() {
                     <p className="font-bold text-white">{p.name} (₱{p.price})</p>
                     <p className="text-slate-400 font-mono">Profile: {p.mikrotikProfile}</p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-slate-500">{p.branch?.name}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-slate-500 mr-1">{p.branch?.name}</span>
                     <button
                       type="button"
                       onClick={() => startEditPlan(p)}
@@ -446,6 +463,14 @@ export default function SettingsPage() {
                       className="p-1.5 rounded-lg bg-slate-900 hover:text-amber-300 text-slate-400"
                     >
                       <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePlan(p)}
+                      title="Delete Plan"
+                      className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
