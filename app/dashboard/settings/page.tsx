@@ -27,6 +27,8 @@ export default function SettingsPage() {
     heroTitle: "",
     heroSubtitle: "",
     androidAppUrl: "",
+    semaphoreApiKey: "",
+    semaphoreSenderName: "",
   });
   const [savingBrand, setSavingBrand] = useState(false);
 
@@ -75,6 +77,7 @@ export default function SettingsPage() {
         ...prev,
         companyName: prev.companyName || parsedUser.tenant?.companyName || "",
         logoUrl: prev.logoUrl || parsedUser.tenant?.logoUrl || "",
+        semaphoreSenderName: prev.semaphoreSenderName || parsedUser.tenant?.semaphoreSenderName || "",
       }));
     }
 
@@ -121,7 +124,7 @@ export default function SettingsPage() {
     if (res?.error) {
       alert(res.error);
     } else {
-      alert("Brand logo & storefront settings saved! Makikita na ito sa Sales Invoice, Client Portal, at Storefront.");
+      alert("Brand logo, storefront & Semaphore SMS settings saved!");
       if (currentUser?.tenant) {
         const updatedUser = {
           ...currentUser,
@@ -129,11 +132,13 @@ export default function SettingsPage() {
             ...currentUser.tenant,
             companyName: storefrontForm.companyName,
             logoUrl: storefrontForm.logoUrl,
+            semaphoreSenderName: storefrontForm.semaphoreSenderName,
           },
         };
         setCurrentUser(updatedUser);
         localStorage.setItem("rms_user", JSON.stringify(updatedUser));
       }
+      setStorefrontForm((prev) => ({ ...prev, semaphoreApiKey: "" }));
       loadAll();
     }
   };
@@ -219,7 +224,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* ISP BRANDING, LOGO & STOREFRONT SETTINGS */}
+      {/* ISP BRANDING, LOGO, STOREFRONT & SEMAPHORE SMS SETTINGS */}
       <form
         onSubmit={handleSaveStorefront}
         className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
@@ -227,10 +232,10 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-white text-sm flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-emerald-400" /> ISP Brand Logo & Storefront Settings
+              <ImageIcon className="w-4 h-4 text-emerald-400" /> ISP Brand Logo, Storefront & Semaphore SMS Settings
             </h3>
             <p className="text-[11px] text-slate-400">
-              Ang logo na ia-upload mo rito ay automatic na lilitaw sa iyong <strong>Sales Invoice / Official Receipt (SI)</strong>, Client Portal, at public storefront.
+              Ang logo na ia-upload mo rito ay automatic na lilitaw sa iyong <strong>Sales Invoice / Official Receipt (SI)</strong>, Client Portal, at public storefront. Ang Semaphore account mo rito ay gagamitin sa <strong>lahat ng branches</strong> mo.
             </p>
           </div>
           {storefrontForm.logoUrl && (
@@ -292,21 +297,47 @@ export default function SettingsPage() {
             onChange={(e) => setStorefrontForm({ ...storefrontForm, heroSubtitle: e.target.value })}
             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
           />
-          <div className="flex gap-2">
+          <input
+            placeholder="Android App Download URL (Optional)"
+            value={storefrontForm.androidAppUrl}
+            onChange={(e) => setStorefrontForm({ ...storefrontForm, androidAppUrl: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+          />
+        </div>
+
+        {/* SEMAPHORE SMS (TENANT-WIDE FOR ALL BRANCHES) */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-3 border-t border-slate-800 items-end">
+          <div>
+            <label className="text-[10px] text-emerald-400 uppercase font-semibold block mb-1">
+              Semaphore API Key (All Branches)
+            </label>
             <input
-              placeholder="Android App Download URL (Optional)"
-              value={storefrontForm.androidAppUrl}
-              onChange={(e) => setStorefrontForm({ ...storefrontForm, androidAppUrl: e.target.value })}
+              type="password"
+              placeholder="Leave blank to keep existing key"
+              value={storefrontForm.semaphoreApiKey}
+              onChange={(e) => setStorefrontForm({ ...storefrontForm, semaphoreApiKey: e.target.value })}
               className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
             />
-            <button
-              type="submit"
-              disabled={savingBrand}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs whitespace-nowrap"
-            >
-              {savingBrand ? "Saving..." : "Save Branding"}
-            </button>
           </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">
+              Semaphore Sender Name (Optional, max 11 chars)
+            </label>
+            <input
+              maxLength={11}
+              placeholder="e.g. SwifftNet"
+              value={storefrontForm.semaphoreSenderName}
+              onChange={(e) => setStorefrontForm({ ...storefrontForm, semaphoreSenderName: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={savingBrand}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs whitespace-nowrap"
+          >
+            {savingBrand ? "Saving..." : "Save Branding & Semaphore"}
+          </button>
         </div>
       </form>
 
@@ -351,7 +382,7 @@ export default function SettingsPage() {
             <input placeholder="Overdue PPPoE Profile (default: OVERDUE)" value={branchForm.overdueProfile} onChange={(e) => setBranchForm({ ...branchForm, overdueProfile: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono" />
             <input placeholder="Telegram Bot Token" value={branchForm.telegramBotToken} onChange={(e) => setBranchForm({ ...branchForm, telegramBotToken: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
             <input placeholder="Telegram Chat ID" value={branchForm.telegramChatId} onChange={(e) => setBranchForm({ ...branchForm, telegramChatId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
-            <input placeholder="SMS Gateway Webhook URL" value={branchForm.smsGatewayUrl} onChange={(e) => setBranchForm({ ...branchForm, smsGatewayUrl: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
+            <input placeholder="SMS Gateway Webhook URL (Optional Fallback)" value={branchForm.smsGatewayUrl} onChange={(e) => setBranchForm({ ...branchForm, smsGatewayUrl: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
             <textarea
               rows={2}
               placeholder="Custom Due SMS Template (Vars: {name}, {amount}, {inv}, {due})"
