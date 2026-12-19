@@ -227,6 +227,68 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* CONTACT US SECTION */}
+      <section id="contact" className="max-w-7xl mx-auto px-4 pb-16 pt-4">
+        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 md:p-8">
+          <div className="text-center mb-6">
+            <h2 className="text-xl font-bold text-white">Contact Us</h2>
+            <p className="text-xs text-slate-400 mt-1">
+              May tanong tungkol sa billing, partnership, o technical support? Makipag-ugnayan sa tamang team.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <a
+              href="mailto:billing@swifftnet.site"
+              className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 transition group"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1">
+                Billing
+              </p>
+              <p className="text-sm font-semibold text-white group-hover:text-emerald-300 break-all">
+                billing@swifftnet.site
+              </p>
+            </a>
+
+            <a
+              href="mailto:management@swifftnet.site"
+              className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 transition group"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1">
+                Management
+              </p>
+              <p className="text-sm font-semibold text-white group-hover:text-emerald-300 break-all">
+                management@swifftnet.site
+              </p>
+            </a>
+
+            <a
+              href="mailto:support@swifftnet.site"
+              className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 transition group"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1">
+                Support
+              </p>
+              <p className="text-sm font-semibold text-white group-hover:text-emerald-300 break-all">
+                support@swifftnet.site
+              </p>
+            </a>
+
+            <a
+              href="mailto:dev@swifftnet.site"
+              className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 transition group"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1">
+                Dev
+              </p>
+              <p className="text-sm font-semibold text-white group-hover:text-emerald-300 break-all">
+                dev@swifftnet.site
+              </p>
+            </a>
+          </div>
+        </div>
+      </section>
+
       {/* Footer */}
       <footer className="border-t border-slate-900 py-8 mt-10">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
