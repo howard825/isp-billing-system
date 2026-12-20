@@ -2,10 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Shield, Save } from "lucide-react";
+import { Shield, Save, X, Eye } from "lucide-react";
 
 export default function AdminVpnOrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
+  const [previewProof, setPreviewProof] = useState<string | null>(null);
 
   const loadOrders = async () => {
     const res = await apiFetch("/api/admin/vpn-orders");
@@ -54,17 +55,19 @@ export default function AdminVpnOrdersPage() {
             <div className="flex flex-wrap justify-between gap-2 text-xs">
               <div>
                 <p className="font-bold text-white text-sm">{o.label} — {o.customer?.name}</p>
-                <p className="text-slate-400">{o.customer?.email} • {o.planCycle} (₱{o.amount}) • Ref: <span className="text-emerald-400 font-mono">{o.referenceNo}</span></p>
+                <p className="text-slate-400">
+                  {o.customer?.email} • {o.planCycle} (₱{o.amount}) • Ref:{" "}
+                  <span className="text-emerald-400 font-mono">{o.referenceNo}</span>
+                </p>
               </div>
               {o.proofImageUrl && (
-                <a
-                  href={o.proofImageUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-emerald-400 underline"
+                <button
+                  type="button"
+                  onClick={() => setPreviewProof(o.proofImageUrl)}
+                  className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1 underline"
                 >
-                  View GCash Proof
-                </a>
+                  <Eye className="w-3.5 h-3.5" /> View GCash Proof
+                </button>
               )}
             </div>
 
@@ -87,6 +90,37 @@ export default function AdminVpnOrdersPage() {
           </form>
         ))}
       </div>
+
+      {/* GCASH PROOF PREVIEW MODAL */}
+      {previewProof && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewProof(null)}
+        >
+          <div
+            className="relative max-w-2xl w-full bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">GCash Payment Proof</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewProof(null)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-[75vh] overflow-auto rounded-xl bg-slate-950 flex items-center justify-center p-2">
+              <img
+                src={previewProof}
+                alt="GCash Proof"
+                className="max-w-full max-h-[70vh] object-contain rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
