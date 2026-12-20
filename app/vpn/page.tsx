@@ -1,0 +1,364 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft } from "lucide-react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
+
+export default function RemoteVpnPage() {
+  const [token, setToken] = useState<string | null>(null);
+  const [customer, setCustomer] = useState<any>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" });
+  const [orders, setOrders] = useState<any[]>([]);
+  const [orderForm, setOrderForm] = useState({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+  const [loading, setLoading] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1500);
+  };
+
+  const fetchOrders = async (tkn: string) => {
+    const res = await fetch(`${API_URL}/api/vpn/orders`, {
+      headers: { Authorization: `Bearer ${tkn}` },
+    });
+    if (res.ok) {
+      setOrders(await res.json());
+    }
+  };
+
+  useEffect(() => {
+    const savedToken = localStorage.getItem("rms_vpn_token");
+    const savedCust = localStorage.getItem("rms_vpn_customer");
+    if (savedToken && savedCust) {
+      setToken(savedToken);
+      setCustomer(JSON.parse(savedCust));
+      fetchOrders(savedToken);
+    }
+  }, []);
+
+  const handleAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    const endpoint = authMode === "login" ? "/api/vpn/auth/login" : "/api/vpn/auth/register";
+    const res = await fetch(`${API_URL}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(authForm),
+    });
+    const data = await res.json();
+    setLoading(false);
+    if (!res.ok) return alert(data.error || "Authentication failed");
+
+    localStorage.setItem("rms_vpn_token", data.token);
+    localStorage.setItem("rms_vpn_customer", JSON.stringify(data.customer));
+    setToken(data.token);
+    setCustomer(data.customer);
+    fetchOrders(data.token);
+  };
+
+  const handleProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) return alert("Max 4MB image.");
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setOrderForm((prev) => ({ ...prev, proofImageUrl: String(reader.result || "") }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCreateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setLoading(true);
+    const res = await fetch(`${API_URL}/api/vpn/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(orderForm),
+    });
+    const data = await res.json();
+    setLoading(false);
+    if (!res.ok) return alert(data.error || "Order failed");
+
+    alert(data.message);
+    setOrderForm({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+    fetchOrders(token);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("rms_vpn_token");
+    localStorage.removeItem("rms_vpn_customer");
+    setToken(null);
+    setCustomer(null);
+    setOrders([]);
+  };
+
+  const firewallScript = `/ip firewall filter add action=accept chain=input comment="" src-address=192.168.89.0/24
+/ip firewall filter add action=accept chain=input comment="" place-before=*0 src-address=192.168.89.0/24
+/ip firewall filter add action=accept chain=forward comment="" place-before=*0 src-address=192.168.89.0/24`;
+
+  if (!token) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl">
+          <div className="text-center space-y-1">
+            <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto mb-2">
+              <Shield className="w-6 h-6" />
+            </div>
+            <h1 className="text-xl font-extrabold text-white">MikroTik Remote VPN</h1>
+            <p className="text-xs text-slate-400">
+              SSTP Remote Winbox & API Access • <strong className="text-emerald-400">₱30/mo</strong> o <strong className="text-emerald-400">₱300/yr</strong>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950 rounded-xl border border-slate-800 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setAuthMode("login")}
+              className={`py-2 rounded-lg transition ${authMode === "login" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}`}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthMode("register")}
+              className={`py-2 rounded-lg transition ${authMode === "register" ? "bg-emerald-500 text-slate-950" : "text-slate-400"}`}
+            >
+              Sign Up
+            </button>
+          </div>
+
+          <form onSubmit={handleAuth} className="space-y-3">
+            {authMode === "register" && (
+              <input
+                required
+                placeholder="Full Name"
+                value={authForm.name}
+                onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
+              />
+            )}
+            <input
+              required
+              type="email"
+              placeholder="Email Address"
+              value={authForm.email}
+              onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
+            />
+            <input
+              required
+              type="password"
+              placeholder="Password (min 6 chars)"
+              value={authForm.password}
+              onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
+            />
+            <button
+              disabled={loading}
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-sm"
+            >
+              {loading ? "Please wait..." : authMode === "login" ? "Sign In" : "Create Account"}
+            </button>
+          </form>
+
+          <div className="text-center pt-2 border-t border-slate-800">
+            <Link href="/" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-emerald-400">
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div>
+            <h1 className="text-lg font-extrabold text-white flex items-center gap-2">
+              <Shield className="w-5 h-5 text-emerald-400" /> Remote VPN Portal
+            </h1>
+            <p className="text-xs text-slate-400">Welcome, {customer?.name} ({customer?.email})</p>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-rose-500/40 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Logout
+          </button>
+        </div>
+
+        {/* ORDER NEW VPN SLOT */}
+        <form onSubmit={handleCreateOrder} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <Plus className="w-4 h-4 text-emerald-400" /> Buy New Remote VPN Slot
+          </h2>
+          <p className="text-xs text-slate-400">
+            Magpadala ng bayad sa GCash: <strong className="text-emerald-400">0968-385-9759</strong> (₱30/month o ₱300/year), pagkatapos ay ilagay ang Reference Number sa ibaba.
+          </p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <input
+              required
+              placeholder="Router Label (e.g. Main hEX)"
+              value={orderForm.label}
+              onChange={(e) => setOrderForm({ ...orderForm, label: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+            />
+            <select
+              value={orderForm.planCycle}
+              onChange={(e) => setOrderForm({ ...orderForm, planCycle: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+            >
+              <option value="MONTHLY">Monthly — ₱30</option>
+              <option value="YEARLY">Yearly — ₱300 (Save ₱60)</option>
+            </select>
+            <input
+              required
+              placeholder="GCash Reference No."
+              value={orderForm.referenceNo}
+              onChange={(e) => setOrderForm({ ...orderForm, referenceNo: e.target.value })}
+              className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+            />
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleProofUpload}
+              className="text-xs text-slate-400 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
+            />
+          </div>
+          <button
+            disabled={loading}
+            type="submit"
+            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs"
+          >
+            {loading ? "Submitting..." : "Submit VPN Order"}
+          </button>
+        </form>
+
+        {/* LIST OF PURCHASED VPN SLOTS */}
+        <div className="space-y-4">
+          {orders.length === 0 ? (
+            <div className="text-center py-10 bg-slate-900/50 border border-slate-800 rounded-2xl text-xs text-slate-400">
+              Wala ka pang Remote VPN slot. Umorder na sa itaas!
+            </div>
+          ) : (
+            orders.map((o) => (
+              <div key={o.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="font-bold text-white text-sm flex items-center gap-2">
+                      <Wifi className="w-4 h-4 text-emerald-400" /> {o.label}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      {o.planCycle} (₱{o.amount}) • Ref: <span className="font-mono">{o.referenceNo}</span>
+                      {o.expiresAt && ` • Expires: ${new Date(o.expiresAt).toLocaleDateString()}`}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                      o.status === "ACTIVE"
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                        : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                    }`}
+                  >
+                    {o.status}
+                  </span>
+                </div>
+
+                {o.status !== "ACTIVE" ? (
+                  <p className="text-xs text-amber-300">
+                    Bine-verify pa ng admin ang iyong bayad. Lalabas dito ang SSTP credentials, Winbox port, at SSH port kapag na-activate na.
+                  </p>
+                ) : (
+                  <div className="space-y-4 text-xs text-slate-300 leading-relaxed">
+                    {/* QUICK PORT SUMMARY */}
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] uppercase text-emerald-400 font-bold">Winbox / MikroTik App</p>
+                          <p className="font-mono text-white font-bold">remotemk.swifftnet.site:{o.winboxPort}</p>
+                        </div>
+                        <button
+                          onClick={() => copyText(`wb-${o.id}`, `remotemk.swifftnet.site:${o.winboxPort}`)}
+                          className="p-1.5 rounded-lg bg-slate-900 hover:text-emerald-400"
+                        >
+                          {copiedKey === `wb-${o.id}` ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                        </button>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] uppercase text-blue-400 font-bold">API / SSH / Mikhmon</p>
+                          <p className="font-mono text-white font-bold">remotemk.swifftnet.site:{o.sshPort}</p>
+                        </div>
+                        <button
+                          onClick={() => copyText(`ssh-${o.id}`, `remotemk.swifftnet.site:${o.sshPort}`)}
+                          className="p-1.5 rounded-lg bg-slate-900 hover:text-blue-400"
+                        >
+                          {copiedKey === `ssh-${o.id}` ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* SSTP CLIENT INSTRUCTIONS */}
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <p className="font-bold text-white">For End-user:</p>
+                      <p>Gamitin ang Winbox GUI.</p>
+                      <p>Sa Winbox GUI, Click ang <strong>Interfaces</strong>, Click ang <strong>+</strong>, Click ang <strong>SSTP Client</strong>, Click ang <strong>Dial Out</strong> tab.</p>
+                      <p>E copy paste ng tama ang mga data na eto sa SSTP Client.</p>
+                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 font-mono space-y-1 text-emerald-300">
+                        <p>Connect to: <span className="text-white">remotemk.swifftnet.site</span></p>
+                        <p>user: <span className="text-white font-bold">{o.vpnUser}</span></p>
+                        <p>password: <span className="text-white font-bold">{o.vpnPassword}</span></p>
+                        <p>keepalive timeout: <span className="text-white">10</span></p>
+                      </div>
+                    </div>
+
+                    {/* FIREWALL RULES */}
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="font-bold text-white flex items-center gap-1.5">
+                          <Terminal className="w-4 h-4 text-emerald-400" /> New Terminal Firewall Rules
+                        </p>
+                        <button
+                          onClick={() => copyText(`fw-${o.id}`, firewallScript)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-bold flex items-center gap-1"
+                        >
+                          {copiedKey === `fw-${o.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {copiedKey === `fw-${o.id}` ? "Copied!" : "Copy All"}
+                        </button>
+                      </div>
+                      <p>Pagkatapos, e copy ang mga items na eto, tapos sa Winbox, open mo ang New Terminal, right click at Paste.</p>
+                      <pre className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-300 overflow-x-auto">
+                        {firewallScript}
+                      </pre>
+                    </div>
+
+                    <div className="space-y-1.5 text-[11px] text-slate-400">
+                      <p>
+                        Pwede mo ng e remote ang iyong router gamit ang Winbox sa desktop o laptop, o Mikrotik app sa cellphone. Gamitin lamang ang address at port na eto:{" "}
+                        <strong className="text-white font-mono">remotemk.swifftnet.site:{o.winboxPort}</strong>
+                      </p>
+                      <p>Ang username at password ay kung ano ang nailagay mo sa router mo. Ikaw lang ang nakakaalam nyan at hindi ko alam yan.</p>
+                      <p>
+                        Para naman sa remote API ng Mikrotik na pwedeng gamitin sa Mikhmon, at iba pang apps na gumagamit ng API, SSH gamitin lamang ang address at port na eto:{" "}
+                        <strong className="text-white font-mono">remotemk.swifftnet.site:{o.sshPort}</strong>
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
