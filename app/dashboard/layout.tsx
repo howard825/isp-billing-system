@@ -14,6 +14,7 @@ import {
   Building2,
   MapPin,
   UserCircle2,
+  Shield,
 } from "lucide-react";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -54,7 +55,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/settings", label: "Branches & Plans", icon: Settings },
     { href: "/dashboard/profile", label: "My Profile", icon: UserCircle2 },
     ...(user.role === "SUPER_ADMIN"
-      ? [{ href: "/dashboard/tenants", label: "SaaS Tenants", icon: Building2 }]
+      ? [
+          { href: "/dashboard/tenants", label: "SaaS Tenants", icon: Building2 },
+          { href: "/dashboard/vpn-orders", label: "VPN Orders", icon: Shield },
+        ]
       : []),
   ];
 

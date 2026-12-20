@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Wifi, LayoutDashboard } from "lucide-react";
+import { Wifi, LayoutDashboard, Shield } from "lucide-react";
 import { API_URL } from "@/lib/api";
 
 export default function Navbar() {
@@ -56,6 +56,17 @@ export default function Navbar() {
             }`}
           >
             Apply Now
+          </Link>
+          <Link
+            href="/vpn"
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 ${
+              pathname.startsWith("/vpn")
+                ? "bg-emerald-600 text-white"
+                : "text-emerald-400 hover:bg-slate-800 hover:text-emerald-300"
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            Remote VPN
           </Link>
           <Link
             href="/portal"
