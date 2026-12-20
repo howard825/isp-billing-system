@@ -10,7 +10,9 @@ export default function RemoteVpnPage() {
   const [token, setToken] = useState<string | null>(null);
   const [customer, setCustomer] = useState<any>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" });
+  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "", otp: "" });
+  const [otpSent, setOtpSent] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
   const [orderForm, setOrderForm] = useState({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
   const [loading, setLoading] = useState(false);
@@ -75,8 +77,29 @@ export default function RemoteVpnPage() {
     }
   };
 
+  const handleSendOtp = async () => {
+    if (!authForm.email.trim()) return alert("Ilagay muna ang email address mo.");
+    setSendingOtp(true);
+    try {
+      const res = await fetch(`${API_URL}/api/vpn/auth/send-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: authForm.email }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Hindi naipadala ang OTP.");
+      setOtpSent(true);
+      alert(data.message || "Naipadala na ang 6-digit OTP sa email mo!");
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authMode === "register" && authForm.otp.trim().length !== 6) {
+      return alert("Ilagay ang 6-digit OTP na pinadala sa email mo.");
+    }
     setLoading(true);
     const endpoint = authMode === "login" ? "/api/vpn/auth/login" : "/api/vpn/auth/register";
     const res = await fetch(`${API_URL}${endpoint}`, {
@@ -92,6 +115,8 @@ export default function RemoteVpnPage() {
     localStorage.setItem("rms_vpn_customer", JSON.stringify(data.customer));
     setToken(data.token);
     setCustomer(data.customer);
+    setAuthForm({ name: "", email: "", password: "", otp: "" });
+    setOtpSent(false);
     fetchOrders(data.token);
   };
 
@@ -185,6 +210,27 @@ export default function RemoteVpnPage() {
               onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm"
             />
+            {authMode === "register" && (
+              <div className="flex gap-2">
+                <input
+                  required
+                  type="text"
+                  maxLength={6}
+                  placeholder="6-digit OTP"
+                  value={authForm.otp}
+                  onChange={(e) => setAuthForm({ ...authForm, otp: e.target.value.replace(/\D/g, "") })}
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono tracking-widest"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendOtp}
+                  disabled={sendingOtp}
+                  className="px-3.5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                >
+                  {sendingOtp ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
+                </button>
+              </div>
+            )}
             <input
               required
               type="password"
