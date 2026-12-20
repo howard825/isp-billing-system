@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw } from "lucide-react";
+import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
@@ -15,6 +15,7 @@ export default function RemoteVpnPage() {
   const [orderForm, setOrderForm] = useState({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [kickingId, setKickingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const copyText = (key: string, text: string) => {
@@ -46,6 +47,33 @@ export default function RemoteVpnPage() {
       fetchOrders(savedToken);
     }
   }, []);
+
+  // Auto-check every 15 seconds kung connected na sa server
+  useEffect(() => {
+    if (!token) return;
+    const interval = setInterval(() => {
+      fetchOrders(token);
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [token]);
+
+  const handleKick = async (orderId: string, label: string) => {
+    if (!token) return;
+    if (!confirm(`I-kick (reconnect) ang "${label}" sa VPN server?`)) return;
+    setKickingId(orderId);
+    try {
+      const res = await fetch(`${API_URL}/api/vpn/orders/${orderId}/kick`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Failed to kick session.");
+      alert(data.message);
+      fetchOrders(token);
+    } finally {
+      setKickingId(null);
+    }
+  };
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,7 +220,7 @@ export default function RemoteVpnPage() {
             <h1 className="text-lg font-extrabold text-white flex items-center gap-2">
               <Shield className="w-5 h-5 text-emerald-400" /> Remote VPN Portal
             </h1>
-            <p className="text-xs text-slate-400">Welcome, {customer?.name} ({customer?.email})</p>
+            <p className="text-xs text-slate-400">Welcome, {customer?.name} ({customer?.email}) • Auto-checks every 15s</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -300,22 +328,35 @@ export default function RemoteVpnPage() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {o.status === "ACTIVE" && (
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold flex items-center gap-1.5 border ${
-                          o.isConnected
-                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                            : "bg-rose-500/15 text-rose-300 border-rose-500/40"
-                        }`}
-                      >
+                      <>
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            o.isConnected ? "bg-emerald-400 animate-pulse" : "bg-rose-500"
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold flex items-center gap-1.5 border ${
+                            o.isConnected
+                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                              : "bg-rose-500/15 text-rose-300 border-rose-500/40"
                           }`}
-                        />
-                        {o.isConnected
-                          ? `CONNECTED${o.uptime ? ` • ${o.uptime}` : ""}`
-                          : "OFFLINE (Not connected to server)"}
-                      </span>
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              o.isConnected ? "bg-emerald-400 animate-pulse" : "bg-rose-500"
+                            }`}
+                          />
+                          {o.isConnected
+                            ? `CONNECTED${o.uptime ? ` • ${o.uptime}` : ""}`
+                            : "OFFLINE (Not connected to server)"}
+                        </span>
+
+                        {o.isConnected && (
+                          <button
+                            onClick={() => handleKick(o.id, o.label)}
+                            disabled={kickingId === o.id}
+                            className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <Power className="w-3 h-3" />
+                            {kickingId === o.id ? "Kicking..." : "Kick / Reconnect"}
+                          </button>
+                        )}
+                      </>
                     )}
                     <span
                       className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
