@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power } from "lucide-react";
+import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power, Trash2, Network } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
@@ -20,6 +20,11 @@ export default function RemoteVpnPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [kickingId, setKickingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Extra Port Form State
+  const [extraPortOrderId, setExtraPortOrderId] = useState<string | null>(null);
+  const [extraForm, setExtraForm] = useState({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
+  const [extraSubmitting, setExtraSubmitting] = useState(false);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -138,6 +143,23 @@ export default function RemoteVpnPage() {
     reader.readAsDataURL(file);
   };
 
+  const handleExtraProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setExtraForm((prev) => ({ ...prev, proofImageUrl: "" }));
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      e.target.value = "";
+      return alert("Max 4MB image.");
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setExtraForm((prev) => ({ ...prev, proofImageUrl: String(reader.result || "") }));
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
@@ -157,6 +179,43 @@ export default function RemoteVpnPage() {
     alert(data.message);
     setOrderForm({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
     setFileInputKey((k) => k + 1);
+    fetchOrders(token);
+  };
+
+  const handleRequestExtraPort = async (e: React.FormEvent, order: any) => {
+    e.preventDefault();
+    if (!token) return;
+    const isFree = (order.extraPorts?.length || 0) === 0;
+    if (!isFree && (!extraForm.referenceNo.trim() || !extraForm.proofImageUrl)) {
+      return alert("₱10 ang bayad sa 2nd+ extra port. Ilagay ang GCash Reference No. at screenshot.");
+    }
+    setExtraSubmitting(true);
+    try {
+      const res = await fetch(`${API_URL}/api/vpn/orders/${order.id}/extra-ports`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(extraForm),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Failed to request extra port.");
+      alert(data.message);
+      setExtraForm({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
+      setExtraPortOrderId(null);
+      fetchOrders(token);
+    } finally {
+      setExtraSubmitting(false);
+    }
+  };
+
+  const handleDeleteExtraPort = async (epId: string, label: string) => {
+    if (!token) return;
+    if (!confirm(`Sigurado ka bang tatanggalin ang extra port "${label}"?`)) return;
+    const res = await fetch(`${API_URL}/api/vpn/extra-ports/${epId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || "Failed to delete extra port.");
     fetchOrders(token);
   };
 
@@ -353,165 +412,299 @@ export default function RemoteVpnPage() {
               Wala ka pang Remote VPN slot. Umorder na sa itaas!
             </div>
           ) : (
-            orders.map((o) => (
-              <div key={o.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                  <div>
-                    <h3 className="font-bold text-white text-sm flex items-center gap-2">
-                      <Wifi className="w-4 h-4 text-emerald-400" /> {o.label}
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      {o.planCycle} (₱{o.amount}) • Ref: <span className="font-mono">{o.referenceNo}</span>
-                    </p>
-                    {o.expiresAt && (
-                      <p
-                        className={`text-[11px] font-semibold mt-0.5 ${
-                          o.daysLeft !== null && o.daysLeft <= 3 ? "text-amber-400" : "text-slate-300"
-                        }`}
-                      >
-                        Expires:{" "}
-                        {new Date(o.expiresAt).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                        {o.daysLeft !== null && (
-                          <span>
-                            {" "}
-                            ({o.daysLeft <= 0 ? "Expired" : `${o.daysLeft} day${o.daysLeft === 1 ? "" : "s"} left`})
-                          </span>
-                        )}
+            orders.map((o) => {
+              const extraPorts = o.extraPorts || [];
+              const nextIsFree = extraPorts.length === 0;
+              return (
+                <div key={o.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="font-bold text-white text-sm flex items-center gap-2">
+                        <Wifi className="w-4 h-4 text-emerald-400" /> {o.label}
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        {o.planCycle} (₱{o.amount}) • Ref: <span className="font-mono">{o.referenceNo}</span>
                       </p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {o.status === "ACTIVE" && (
-                      <>
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold flex items-center gap-1.5 border ${
-                            o.isConnected
-                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                              : "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                      {o.expiresAt && (
+                        <p
+                          className={`text-[11px] font-semibold mt-0.5 ${
+                            o.daysLeft !== null && o.daysLeft <= 3 ? "text-amber-400" : "text-slate-300"
                           }`}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              o.isConnected ? "bg-emerald-400 animate-pulse" : "bg-rose-500"
-                            }`}
-                          />
-                          {o.isConnected
-                            ? `CONNECTED${o.uptime ? ` • ${o.uptime}` : ""}`
-                            : "OFFLINE (Not connected to server)"}
-                        </span>
-
-                        {o.isConnected && (
-                          <button
-                            onClick={() => handleKick(o.id, o.label)}
-                            disabled={kickingId === o.id}
-                            className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1 disabled:opacity-50"
-                          >
-                            <Power className="w-3 h-3" />
-                            {kickingId === o.id ? "Kicking..." : "Kick / Reconnect"}
-                          </button>
-                        )}
-                      </>
-                    )}
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                        o.status === "ACTIVE"
-                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                          : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                      }`}
-                    >
-                      {o.status}
-                    </span>
-                  </div>
-                </div>
-
-                {o.status !== "ACTIVE" ? (
-                  <p className="text-xs text-amber-300">
-                    Bine-verify pa ng admin ang iyong bayad. Lalabas dito ang SSTP credentials, Winbox port, at SSH port kapag na-activate na.
-                  </p>
-                ) : (
-                  <div className="space-y-4 text-xs text-slate-300 leading-relaxed">
-                    {/* QUICK PORT SUMMARY */}
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-[10px] uppercase text-emerald-400 font-bold">Winbox / MikroTik App</p>
-                          <p className="font-mono text-white font-bold">remotemk.swifftnet.site:{o.winboxPort}</p>
-                        </div>
-                        <button
-                          onClick={() => copyText(`wb-${o.id}`, `remotemk.swifftnet.site:${o.winboxPort}`)}
-                          className="p-1.5 rounded-lg bg-slate-900 hover:text-emerald-400"
-                        >
-                          {copiedKey === `wb-${o.id}` ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                        </button>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-[10px] uppercase text-blue-400 font-bold">API / SSH / Mikhmon</p>
-                          <p className="font-mono text-white font-bold">remotemk.swifftnet.site:{o.sshPort}</p>
-                        </div>
-                        <button
-                          onClick={() => copyText(`ssh-${o.id}`, `remotemk.swifftnet.site:${o.sshPort}`)}
-                          className="p-1.5 rounded-lg bg-slate-900 hover:text-blue-400"
-                        >
-                          {copiedKey === `ssh-${o.id}` ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* SSTP CLIENT INSTRUCTIONS */}
-                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                      <p className="font-bold text-white">For End-user:</p>
-                      <p>Gamitin ang Winbox GUI.</p>
-                      <p>Sa Winbox GUI, Click ang <strong>Interfaces</strong>, Click ang <strong>+</strong>, Click ang <strong>SSTP Client</strong>, Click ang <strong>Dial Out</strong> tab.</p>
-                      <p>E copy paste ng tama ang mga data na eto sa SSTP Client.</p>
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 font-mono space-y-1 text-emerald-300">
-                        <p>Connect to: <span className="text-white">remotemk.swifftnet.site</span></p>
-                        <p>user: <span className="text-white font-bold">{o.vpnUser}</span></p>
-                        <p>password: <span className="text-white font-bold">{o.vpnPassword}</span></p>
-                        <p>keepalive timeout: <span className="text-white">10</span></p>
-                      </div>
-                    </div>
-
-                    {/* FIREWALL RULES */}
-                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <p className="font-bold text-white flex items-center gap-1.5">
-                          <Terminal className="w-4 h-4 text-emerald-400" /> New Terminal Firewall Rules
+                          Expires:{" "}
+                          {new Date(o.expiresAt).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                          {o.daysLeft !== null && (
+                            <span>
+                              {" "}
+                              ({o.daysLeft <= 0 ? "Expired" : `${o.daysLeft} day${o.daysLeft === 1 ? "" : "s"} left`})
+                            </span>
+                          )}
                         </p>
-                        <button
-                          onClick={() => copyText(`fw-${o.id}`, firewallScript)}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-bold flex items-center gap-1"
-                        >
-                          {copiedKey === `fw-${o.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          {copiedKey === `fw-${o.id}` ? "Copied!" : "Copy All"}
-                        </button>
-                      </div>
-                      <p>Pagkatapos, e copy ang mga items na eto, tapos sa Winbox, open mo ang New Terminal, right click at Paste.</p>
-                      <pre className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-300 overflow-x-auto">
-                        {firewallScript}
-                      </pre>
+                      )}
                     </div>
 
-                    <div className="space-y-1.5 text-[11px] text-slate-400">
-                      <p>
-                        Pwede mo ng e remote ang iyong router gamit ang Winbox sa desktop o laptop, o Mikrotik app sa cellphone. Gamitin lamang ang address at port na eto:{" "}
-                        <strong className="text-white font-mono">remotemk.swifftnet.site:{o.winboxPort}</strong>
-                      </p>
-                      <p>Ang username at password ay kung ano ang nailagay mo sa router mo. Ikaw lang ang nakakaalam nyan at hindi ko alam yan.</p>
-                      <p>
-                        Para naman sa remote API ng Mikrotik na pwedeng gamitin sa Mikhmon, at iba pang apps na gumagamit ng API, SSH gamitin lamang ang address at port na eto:{" "}
-                        <strong className="text-white font-mono">remotemk.swifftnet.site:{o.sshPort}</strong>
-                      </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {o.status === "ACTIVE" && (
+                        <>
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold flex items-center gap-1.5 border ${
+                              o.isConnected
+                                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                                : "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                o.isConnected ? "bg-emerald-400 animate-pulse" : "bg-rose-500"
+                              }`}
+                            />
+                            {o.isConnected
+                              ? `CONNECTED${o.uptime ? ` • ${o.uptime}` : ""}`
+                              : "OFFLINE (Not connected to server)"}
+                          </span>
+
+                          {o.isConnected && (
+                            <button
+                              onClick={() => handleKick(o.id, o.label)}
+                              disabled={kickingId === o.id}
+                              className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <Power className="w-3 h-3" />
+                              {kickingId === o.id ? "Kicking..." : "Kick / Reconnect"}
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                          o.status === "ACTIVE"
+                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                            : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                        }`}
+                      >
+                        {o.status}
+                      </span>
                     </div>
                   </div>
-                )}
-              </div>
-            ))
+
+                  {o.status !== "ACTIVE" ? (
+                    <p className="text-xs text-amber-300">
+                      Bine-verify pa ng admin ang iyong bayad. Lalabas dito ang SSTP credentials, Winbox port, at SSH port kapag na-activate na.
+                    </p>
+                  ) : (
+                    <div className="space-y-4 text-xs text-slate-300 leading-relaxed">
+                      {/* QUICK PORT SUMMARY */}
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] uppercase text-emerald-400 font-bold">Winbox / MikroTik App</p>
+                            <p className="font-mono text-white font-bold">remotemk.swifftnet.site:{o.winboxPort}</p>
+                          </div>
+                          <button
+                            onClick={() => copyText(`wb-${o.id}`, `remotemk.swifftnet.site:${o.winboxPort}`)}
+                            className="p-1.5 rounded-lg bg-slate-900 hover:text-emerald-400"
+                          >
+                            {copiedKey === `wb-${o.id}` ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                          </button>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] uppercase text-blue-400 font-bold">API / SSH / Mikhmon</p>
+                            <p className="font-mono text-white font-bold">remotemk.swifftnet.site:{o.sshPort}</p>
+                          </div>
+                          <button
+                            onClick={() => copyText(`ssh-${o.id}`, `remotemk.swifftnet.site:${o.sshPort}`)}
+                            className="p-1.5 rounded-lg bg-slate-900 hover:text-blue-400"
+                          >
+                            {copiedKey === `ssh-${o.id}` ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* EXTRA PORTS / PORT FORWARDING */}
+                      <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-bold text-white flex items-center gap-1.5">
+                            <Network className="w-4 h-4 text-emerald-400" /> Extra Ports (TCP Only)
+                            <span className="text-[10px] font-normal text-slate-400">
+                              • 1st extra port FREE, 2nd+ ₱10 each
+                            </span>
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExtraPortOrderId(extraPortOrderId === o.id ? null : o.id);
+                              setExtraForm({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1"
+                          >
+                            <Plus className="w-3 h-3" /> {nextIsFree ? "Add Free Extra Port" : "Request Extra Port (₱10)"}
+                          </button>
+                        </div>
+
+                        {extraPorts.length > 0 && (
+                          <div className="grid sm:grid-cols-2 gap-2">
+                            {extraPorts.map((ep: any) => (
+                              <div key={ep.id} className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                                <div>
+                                  <p className="text-[10px] font-bold text-slate-200 flex items-center gap-1.5">
+                                    {ep.label} (→ TCP {ep.targetPort})
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                                        ep.status === "ACTIVE"
+                                          ? "bg-emerald-500/20 text-emerald-300"
+                                          : ep.status === "REJECTED"
+                                          ? "bg-rose-500/20 text-rose-300"
+                                          : "bg-amber-500/20 text-amber-300"
+                                      }`}
+                                    >
+                                      {ep.status}
+                                    </span>
+                                  </p>
+                                  {ep.publicPort ? (
+                                    <p className="font-mono text-emerald-400 font-bold text-[11px]">
+                                      remotemk.swifftnet.site:{ep.publicPort}
+                                    </p>
+                                  ) : (
+                                    <p className="text-[10px] text-amber-300">Verifying ₱10 payment...</p>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  {ep.publicPort && (
+                                    <button
+                                      type="button"
+                                      onClick={() => copyText(`ep-${ep.id}`, `remotemk.swifftnet.site:${ep.publicPort}`)}
+                                      className="p-1.5 rounded bg-slate-950 hover:text-emerald-400"
+                                    >
+                                      {copiedKey === `ep-${ep.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteExtraPort(ep.id, ep.label)}
+                                    className="p-1.5 rounded bg-slate-950 text-slate-400 hover:text-rose-400"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {extraPortOrderId === o.id && (
+                          <form onSubmit={(e) => handleRequestExtraPort(e, o)} className="p-3 rounded-lg bg-slate-900 border border-slate-700 space-y-3">
+                            <p className="text-[11px] text-slate-300">
+                              {nextIsFree ? (
+                                <strong className="text-emerald-400">FREE 1st Extra Port — auto-provision agad!</strong>
+                              ) : (
+                                <>
+                                  Bayad: <strong className="text-emerald-400">₱10</strong> sa GCash <strong className="text-white">0968-385-9759</strong> (HO***D KI*****Y R.)
+                                </>
+                              )}
+                            </p>
+                            <div className="grid sm:grid-cols-2 gap-2">
+                              <input
+                                required
+                                placeholder="Label (e.g. WebFig, API)"
+                                value={extraForm.label}
+                                onChange={(e) => setExtraForm({ ...extraForm, label: e.target.value })}
+                                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                              />
+                              <input
+                                required
+                                type="number"
+                                min={1}
+                                max={65535}
+                                placeholder="Target Port (e.g. 80, 8728)"
+                                value={extraForm.targetPort}
+                                onChange={(e) => setExtraForm({ ...extraForm, targetPort: e.target.value })}
+                                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+                              />
+                              {!nextIsFree && (
+                                <>
+                                  <input
+                                    required
+                                    placeholder="GCash Reference No."
+                                    value={extraForm.referenceNo}
+                                    onChange={(e) => setExtraForm({ ...extraForm, referenceNo: e.target.value })}
+                                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+                                  />
+                                  <input
+                                    required
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={handleExtraProofUpload}
+                                    className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
+                                  />
+                                </>
+                              )}
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={extraSubmitting}
+                              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs disabled:opacity-50"
+                            >
+                              {extraSubmitting ? "Processing..." : nextIsFree ? "Activate Free Port" : "Submit Extra Port (₱10)"}
+                            </button>
+                          </form>
+                        )}
+                      </div>
+
+                      {/* SSTP CLIENT INSTRUCTIONS */}
+                      <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                        <p className="font-bold text-white">For End-user:</p>
+                        <p>Gamitin ang Winbox GUI.</p>
+                        <p>Sa Winbox GUI, Click ang <strong>Interfaces</strong>, Click ang <strong>+</strong>, Click ang <strong>SSTP Client</strong>, Click ang <strong>Dial Out</strong> tab.</p>
+                        <p>E copy paste ng tama ang mga data na eto sa SSTP Client.</p>
+                        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 font-mono space-y-1 text-emerald-300">
+                          <p>Connect to: <span className="text-white">remotemk.swifftnet.site</span></p>
+                          <p>user: <span className="text-white font-bold">{o.vpnUser}</span></p>
+                          <p>password: <span className="text-white font-bold">{o.vpnPassword}</span></p>
+                          <p>keepalive timeout: <span className="text-white">10</span></p>
+                        </div>
+                      </div>
+
+                      {/* FIREWALL RULES */}
+                      <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="font-bold text-white flex items-center gap-1.5">
+                            <Terminal className="w-4 h-4 text-emerald-400" /> New Terminal Firewall Rules
+                          </p>
+                          <button
+                            onClick={() => copyText(`fw-${o.id}`, firewallScript)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-bold flex items-center gap-1"
+                          >
+                            {copiedKey === `fw-${o.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            {copiedKey === `fw-${o.id}` ? "Copied!" : "Copy All"}
+                          </button>
+                        </div>
+                        <p>Pagkatapos, e copy ang mga items na eto, tapos sa Winbox, open mo ang New Terminal, right click at Paste.</p>
+                        <pre className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-300 overflow-x-auto">
+                          {firewallScript}
+                        </pre>
+                      </div>
+
+                      <div className="space-y-1.5 text-[11px] text-slate-400">
+                        <p>
+                          Pwede mo ng e remote ang iyong router gamit ang Winbox sa desktop o laptop, o Mikrotik app sa cellphone. Gamitin lamang ang address at port na eto:{" "}
+                          <strong className="text-white font-mono">remotemk.swifftnet.site:{o.winboxPort}</strong>
+                        </p>
+                        <p>Ang username at password ay kung ano ang nailagay mo sa router mo. Ikaw lang ang nakakaalam nyan at hindi ko alam yan.</p>
+                        <p>
+                          Para naman sa remote API ng Mikrotik na pwedeng gamitin sa Mikhmon, at iba pang apps na gumagamit ng API, SSH gamitin lamang ang address at port na eto:{" "}
+                          <strong className="text-white font-mono">remotemk.swifftnet.site:{o.sshPort}</strong>
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </div>

@@ -12,9 +12,12 @@ import {
   Router,
   MapPin,
   Bell,
-  Smartphone,
+  Shield,
   Check,
   ArrowRight,
+  Network,
+  Zap,
+  MailCheck,
 } from "lucide-react";
 
 export default function LandingPage() {
@@ -35,14 +38,14 @@ export default function LandingPage() {
       <section className="max-w-7xl mx-auto px-4 pt-16 pb-20 text-center">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold mb-6">
           <ShieldCheck className="w-4 h-4" />
-          Billing and network operations in one place
+          Billing, Remote VPN, and network operations in one place
         </div>
         <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight">
           Network Made <span className="text-emerald-400">Simple.</span>
         </h1>
         <p className="text-slate-400 text-lg max-w-2xl mx-auto mt-5">
-          Manage subscribers, monthly bills, payments, branches, and MikroTik
-          connections from one secure workspace—on desktop or mobile.
+          Manage subscribers, monthly bills, payments, branches, Remote VPN access,
+          and MikroTik connections from one secure workspace—on desktop or mobile.
         </p>
 
         {/* Quick Bill Check Bar */}
@@ -74,6 +77,12 @@ export default function LandingPage() {
             Apply for Internet Connection <ArrowRight className="w-4 h-4" />
           </Link>
           <Link
+            href="/vpn"
+            className="px-5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold inline-flex items-center gap-2"
+          >
+            <Shield className="w-4 h-4" /> Remote VPN Portal
+          </Link>
+          <Link
             href="/login"
             className="px-5 py-2.5 rounded-xl border border-slate-700 hover:border-slate-500 text-slate-300 font-medium"
           >
@@ -89,7 +98,7 @@ export default function LandingPage() {
             One Connected Workspace
           </h2>
           <p className="text-slate-400 text-sm mt-2">
-            Everything needed for daily ISP operations
+            Everything needed for daily ISP operations & automated Remote VPN access
           </p>
         </div>
 
@@ -126,6 +135,36 @@ export default function LandingPage() {
               ],
             },
             {
+              icon: Shield,
+              title: "MikroTik Remote VPN (SSTP)",
+              items: [
+                "Auto-provisioned SSTP secret & NAT rules (Winbox 8291 & SSH 22)",
+                "Live CONNECTED / OFFLINE badges with 15-second auto-check",
+                "1-click Kick / Reconnect & expiration countdown timer",
+                "Ready-to-copy Winbox GUI setup guide & firewall rules",
+              ],
+            },
+            {
+              icon: Network,
+              title: "Extra Port Forwarding (TCP)",
+              items: [
+                "Request extra TCP ports (WebFig, API, Mikhmon, local servers)",
+                "1st extra port is FREE & auto-provisioned instantly",
+                "Unlimited additional ports at ₱10 each",
+                "1-click copy public address & self-service delete",
+              ],
+            },
+            {
+              icon: Zap,
+              title: "GCash OCR Auto-Verification",
+              items: [
+                "Local OCR reading of Reference No., Amount & Recipient",
+                "Strict duplicate reference check to prevent reuse",
+                "Instant auto-approve & provisioning when receipt matches",
+                "Automatic fallback to PENDING for manual admin review",
+              ],
+            },
+            {
               icon: MapPin,
               title: "Inventory & PON Coverage",
               items: [
@@ -144,12 +183,13 @@ export default function LandingPage() {
               ],
             },
             {
-              icon: Bell,
-              title: "SMS & Telegram Alerts",
+              icon: MailCheck,
+              title: "Security, Email OTP & Alerts",
               items: [
-                "Automated Telegram alerts on every payment submission",
-                "Configurable SMS Gateway & due-date reminders (1–30 days)",
-                "Mobile-ready PWA for Admin, Collectors & Clients",
+                "6-digit random one-time email OTP on signup (no-reply@swifftnet.site)",
+                "Automated VPN emails for activation, payment & expiry (vpn@swifftnet.site)",
+                "Configurable tenant-wide Semaphore SMS & Telegram alerts",
+                "Daily auto-expire & MikroTik secret auto-disable cron",
               ],
             },
           ].map((mod, idx) => (
@@ -174,7 +214,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Pricing Tiers Section (RMS Replica) */}
+      {/* Pricing Tiers Section (RMS Replica + Remote VPN Pricing) */}
       <section className="max-w-7xl mx-auto px-4 py-16 border-t border-slate-900">
         <div className="text-center mb-12">
           <h2 className="text-3xl font-bold text-white">Simple Monthly Pricing</h2>
@@ -224,6 +264,86 @@ export default function LandingPage() {
               </Link>
             </div>
           ))}
+        </div>
+
+        {/* Remote VPN Add-on / Standalone Pricing */}
+        <div className="mt-12 pt-10 border-t border-slate-900">
+          <div className="text-center mb-8">
+            <h3 className="text-2xl font-bold text-white flex items-center justify-center gap-2">
+              <Shield className="w-6 h-6 text-emerald-400" /> MikroTik Remote VPN Pricing
+            </h3>
+            <p className="text-slate-400 text-xs mt-1.5">
+              Standalone SSTP Remote Winbox & API/SSH Access — Instant GCash OCR auto-provisioning
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-5 max-w-4xl mx-auto">
+            <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+              <div>
+                <h4 className="text-base font-bold text-white">Remote VPN Monthly</h4>
+                <p className="text-2xl font-extrabold text-emerald-400 mt-2">
+                  ₱30<span className="text-xs font-normal text-slate-400"> /mo</span>
+                </p>
+                <div className="mt-4 space-y-1.5 text-xs text-slate-300 border-t border-slate-800 pt-3">
+                  <p>• 1 SSTP Remote Router Slot</p>
+                  <p>• Dedicated Winbox (8291) & SSH (22) ports</p>
+                  <p>• Live status, 15s auto-check & Kick button</p>
+                  <p>• Auto-expiry reminders via email</p>
+                </div>
+              </div>
+              <Link
+                href="/vpn"
+                className="mt-5 w-full py-2 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-center text-xs font-semibold transition"
+              >
+                Order Monthly Slot
+              </Link>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-slate-900 border border-emerald-500 shadow-lg shadow-emerald-500/10 flex flex-col justify-between">
+              <div>
+                <span className="text-[10px] uppercase tracking-wider font-bold px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950">
+                  Best Value • Save ₱60
+                </span>
+                <h4 className="text-base font-bold text-white mt-2">Remote VPN Yearly</h4>
+                <p className="text-2xl font-extrabold text-emerald-400 mt-2">
+                  ₱300<span className="text-xs font-normal text-slate-400"> /yr</span>
+                </p>
+                <div className="mt-4 space-y-1.5 text-xs text-slate-300 border-t border-slate-800 pt-3">
+                  <p>• 12 months access (2 months FREE)</p>
+                  <p>• Dedicated Winbox (8291) & SSH (22) ports</p>
+                  <p>• Live status, 15s auto-check & Kick button</p>
+                  <p>• GCash OCR instant auto-provisioning</p>
+                </div>
+              </div>
+              <Link
+                href="/vpn"
+                className="mt-5 w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-center text-xs font-bold transition"
+              >
+                Order Yearly Slot
+              </Link>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+              <div>
+                <h4 className="text-base font-bold text-white">Extra TCP Ports</h4>
+                <p className="text-2xl font-extrabold text-emerald-400 mt-2">
+                  ₱10<span className="text-xs font-normal text-slate-400"> /port</span>
+                </p>
+                <div className="mt-4 space-y-1.5 text-xs text-slate-300 border-t border-slate-800 pt-3">
+                  <p>• <strong className="text-emerald-400">1st extra port is FREE</strong> (auto-provisioned)</p>
+                  <p>• 2nd extra port onwards: ₱10 each</p>
+                  <p>• TCP forwarding (WebFig, API, Mikhmon)</p>
+                  <p>• No maximum port limit</p>
+                </div>
+              </div>
+              <Link
+                href="/vpn"
+                className="mt-5 w-full py-2 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-center text-xs font-semibold transition"
+              >
+                Manage Extra Ports
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -296,6 +416,7 @@ export default function LandingPage() {
           <div className="flex items-center gap-5">
             <Link href="/apply" className="hover:text-slate-300">Apply for Service</Link>
             <Link href="/portal" className="hover:text-slate-300">Client Portal</Link>
+            <Link href="/vpn" className="hover:text-slate-300">Remote VPN</Link>
             <Link href="/privacy" className="text-emerald-400 hover:underline">Privacy Policy</Link>
           </div>
         </div>
