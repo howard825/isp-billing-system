@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import SupportChatWidget from "@/components/SupportChatWidget";
 import Navbar from "@/components/Navbar";
 import {
   Search,
@@ -421,6 +422,7 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+      <SupportChatWidget source="LANDING"/>
     </div>
   );
 }

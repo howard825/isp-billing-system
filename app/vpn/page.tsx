@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import SupportChatWidget from "@/components/SupportChatWidget";
 import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power, Trash2, Network } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
@@ -324,6 +325,8 @@ export default function RemoteVpnPage() {
             </Link>
           </div>
         </div>
+
+        <SupportChatWidget source="VPN" />
       </div>
     );
   }
@@ -708,6 +711,8 @@ export default function RemoteVpnPage() {
           )}
         </div>
       </div>
+
+      <SupportChatWidget source="VPN" />
     </div>
   );
 }
