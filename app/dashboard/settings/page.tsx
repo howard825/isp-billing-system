@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Building2, Wifi, Users, Pencil, Trash2, MessageSquare, ShieldCheck, Sliders, Image as ImageIcon } from "lucide-react";
+import { Building2, Wifi, Users, Pencil, Trash2, MessageSquare, ShieldCheck, Sliders, Image as ImageIcon, Copy, Check } from "lucide-react";
 
 const PERMISSION_KEYS = [
   { key: "MANAGE_SUBSCRIBERS", label: "Edit/Add Subs" },
@@ -20,6 +20,7 @@ export default function SettingsPage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [copiedBranchId, setCopiedBranchId] = useState<string | null>(null);
 
   const [storefrontForm, setStorefrontForm] = useState({
     companyName: "",
@@ -36,6 +37,7 @@ export default function SettingsPage() {
     name: "",
     address: "",
     gcashNumber: "",
+    gcashQrUrl: "",
     dueReminderDays: "3",
     gracePeriodDays: "3",
     overdueProfile: "OVERDUE",
@@ -113,6 +115,27 @@ export default function SettingsPage() {
     reader.readAsDataURL(file);
   };
 
+  const handleGcashQrUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      e.target.value = "";
+      return alert("Masyadong malaki ang GCash QR image (max 4MB).");
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setBranchForm((prev) => ({ ...prev, gcashQrUrl: String(reader.result || "") }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const copyReminderLink = (branchId: string) => {
+    const url = `https://swifftnet.site/reminder/${branchId}`;
+    navigator.clipboard.writeText(url);
+    setCopiedBranchId(branchId);
+    setTimeout(() => setCopiedBranchId(null), 1500);
+  };
+
   const handleSaveStorefront = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingBrand(true);
@@ -149,6 +172,7 @@ export default function SettingsPage() {
       name: b.name || "",
       address: b.address || "",
       gcashNumber: b.gcashNumber || "",
+      gcashQrUrl: b.gcashQrUrl || "",
       dueReminderDays: String(b.dueReminderDays ?? 3),
       gracePeriodDays: String(b.gracePeriodDays ?? 3),
       overdueProfile: b.overdueProfile || "OVERDUE",
@@ -368,6 +392,47 @@ export default function SettingsPage() {
             <input placeholder="Branch Address" value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
             <input placeholder="GCash Number" value={branchForm.gcashNumber} onChange={(e) => setBranchForm({ ...branchForm, gcashNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
 
+            {/* GCASH QR CODE UPLOAD */}
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[10px] text-emerald-400 uppercase font-semibold">
+                  GCash QR Code (Overdue Reminder Page)
+                </label>
+                {branchForm.gcashQrUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setBranchForm((prev) => ({ ...prev, gcashQrUrl: "" }))}
+                    className="text-[10px] text-rose-400 hover:text-rose-300 font-semibold"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleGcashQrUpload}
+                className="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
+              />
+              <input
+                placeholder="Or Direct GCash QR Image URL"
+                value={branchForm.gcashQrUrl}
+                onChange={(e) => setBranchForm({ ...branchForm, gcashQrUrl: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono"
+              />
+              {branchForm.gcashQrUrl && (
+                <div className="flex justify-center pt-1">
+                  <div className="bg-white p-2 rounded-lg">
+                    <img
+                      src={branchForm.gcashQrUrl}
+                      alt="GCash QR Preview"
+                      className="w-28 h-28 object-contain"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[10px] text-slate-400 uppercase block mb-1">Due Reminder (Days)</label>
@@ -407,16 +472,31 @@ export default function SettingsPage() {
 
           <div className="space-y-2 pt-2">
             {branches.map((b) => (
-              <div key={b.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex justify-between items-start gap-2">
-                <div>
-                  <p className="font-bold text-white">{b.name}</p>
-                  <p className="text-slate-400">GCash: {b.gcashNumber || "N/A"} • Grace: {b.gracePeriodDays ?? 3}d</p>
-                  <p className="text-emerald-400 mt-0.5">
-                    Subs: {b._count?.subscribers} • Wall: {b.overdueProfile || "OVERDUE"}
-                  </p>
+              <div key={b.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-2">
+                <div className="flex justify-between items-start gap-2">
+                  <div>
+                    <p className="font-bold text-white">{b.name}</p>
+                    <p className="text-slate-400">
+                      GCash: {b.gcashNumber || "N/A"} • QR: {b.gcashQrUrl ? "✓" : "None"} • Grace: {b.gracePeriodDays ?? 3}d
+                    </p>
+                    <p className="text-emerald-400 mt-0.5">
+                      Subs: {b._count?.subscribers} • Wall: {b.overdueProfile || "OVERDUE"}
+                    </p>
+                  </div>
+                  <button onClick={() => startEditBranch(b)} title="Edit Branch" className="p-1.5 rounded-lg bg-slate-900 hover:text-amber-300 text-slate-400">
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button onClick={() => startEditBranch(b)} title="Edit Branch" className="p-1.5 rounded-lg bg-slate-900 hover:text-amber-300 text-slate-400">
-                  <Pencil className="w-3.5 h-3.5" />
+                <button
+                  type="button"
+                  onClick={() => copyReminderLink(b.id)}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[10px] font-mono text-emerald-300 flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">/reminder/{b.id}</span>
+                  <span className="flex items-center gap-1 shrink-0 font-sans font-semibold text-slate-300">
+                    {copiedBranchId === b.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    {copiedBranchId === b.id ? "Copied" : "Copy Link"}
+                  </span>
                 </button>
               </div>
             ))}
