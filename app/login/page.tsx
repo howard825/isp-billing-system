@@ -1,10 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { apiFetch } from "@/lib/api";
 import { Lock, CheckCircle2, Upload } from "lucide-react";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
+const MAIN_DOMAINS = ["swifftnet.site", "www.swifftnet.site", "localhost", "127.0.0.1"];
 
 const PLAN_PRICES: Record<string, string> = {
   STARTER: "200",
@@ -28,6 +32,10 @@ export default function LoginPage() {
   const [successMsg, setSuccessMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // White-label custom domain branding
+  const [tenantBrand, setTenantBrand] = useState<any>(null);
+  const [isCustomDomain, setIsCustomDomain] = useState(false);
+
   // Proof of Payment State (after register)
   const [pendingPayment, setPendingPayment] = useState(false);
   const [payForm, setPayForm] = useState({
@@ -36,6 +44,22 @@ export default function LoginPage() {
     proofImage: "",
   });
   const [submittingPay, setSubmittingPay] = useState(false);
+
+  useEffect(() => {
+    const hostname = window.location.hostname.toLowerCase().replace(/^www\./, "");
+    const main = MAIN_DOMAINS.includes(hostname) || hostname.endsWith(".vercel.app");
+
+    if (!main) {
+      setIsCustomDomain(true);
+      setMode("login");
+      fetch(`${API_BASE}/api/public/tenant-by-domain?domain=${encodeURIComponent(hostname)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data) setTenantBrand(data);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,10 +159,39 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <Navbar />
+      {isCustomDomain ? (
+        <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              {tenantBrand?.logoUrl && (
+                <img
+                  src={tenantBrand.logoUrl}
+                  alt={tenantBrand.companyName || "ISP Logo"}
+                  className="h-9 w-auto rounded-lg object-contain"
+                />
+              )}
+              <div>
+                <p className="font-bold text-white text-sm leading-tight">
+                  {tenantBrand?.companyName || "Admin Portal"}
+                </p>
+                <p className="text-[11px] text-slate-400">Admin & Staff Login</p>
+              </div>
+            </div>
+            <Link
+              href="/portal"
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition"
+            >
+              Back to Client Portal
+            </Link>
+          </div>
+        </header>
+      ) : (
+        <Navbar />
+      )}
+
       <main className="max-w-md mx-auto px-4 py-14">
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 md:p-8">
-          {!pendingPayment && (
+          {!pendingPayment && !isCustomDomain && (
             <div className="flex gap-2 mb-6 bg-slate-950 p-1 rounded-xl border border-slate-800">
               <button
                 type="button"
@@ -168,21 +221,34 @@ export default function LoginPage() {
             </div>
           )}
 
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">
-            {pendingPayment ? <CheckCircle2 className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
-          </div>
+          {isCustomDomain && tenantBrand?.logoUrl ? (
+            <img
+              src={tenantBrand.logoUrl}
+              alt={tenantBrand.companyName || "ISP Logo"}
+              className="h-12 w-auto rounded-xl object-contain mb-3"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">
+              {pendingPayment ? <CheckCircle2 className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+            </div>
+          )}
+
           <h1 className="text-xl font-bold text-white">
             {pendingPayment
               ? "Submit Payment Proof"
               : mode === "login"
-              ? "ISP Admin Sign In"
+              ? isCustomDomain
+                ? `${tenantBrand?.companyName || "ISP"} Admin Sign In`
+                : "ISP Admin Sign In"
               : "Create ISP SaaS Account"}
           </h1>
           <p className="text-slate-400 text-xs mt-1 mb-5">
             {pendingPayment
               ? `Ipadala ang bayad sa GCash 0968-385-9759 at i-submit dito para ma-activate ang ${form.companyName}.`
               : mode === "login"
-              ? "Mag-sign in sa iyong ISP Billing & MikroTik workspace."
+              ? isCustomDomain
+                ? `Mag-sign in sa management dashboard ng ${tenantBrand?.companyName || "iyong ISP"}.`
+                : "Mag-sign in sa iyong ISP Billing & MikroTik workspace."
               : "Gumawa ng sariling isolated workspace para sa iyong ISP."}
           </p>
 
@@ -198,7 +264,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          {pendingPayment ? (
+          {pendingPayment && !isCustomDomain ? (
             <form onSubmit={handleSubmitPaymentProof} className="space-y-3">
               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1">
                 <p className="text-slate-400">
@@ -270,7 +336,7 @@ export default function LoginPage() {
             </form>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3">
-              {mode === "register" && (
+              {mode === "register" && !isCustomDomain && (
                 <>
                   <input
                     required
@@ -326,13 +392,15 @@ export default function LoginPage() {
                   </button>
                 </div>
               )}
-              <p className="text-[11px] text-slate-400 text-center pt-1">
-                By continuing, you agree to our{" "}
-                <a href="/privacy" target="_blank" rel="noreferrer" className="text-emerald-400 underline">
-                  Privacy Policy
-                </a>
-                .
-              </p>
+              {!isCustomDomain && (
+                <p className="text-[11px] text-slate-400 text-center pt-1">
+                  By continuing, you agree to our{" "}
+                  <a href="/privacy" target="_blank" rel="noreferrer" className="text-emerald-400 underline">
+                    Privacy Policy
+                  </a>
+                  .
+                </p>
+              )}
               <button
                 disabled={loading}
                 type="submit"
