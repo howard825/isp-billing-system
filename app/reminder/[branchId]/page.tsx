@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AlertTriangle, Copy, Check, Download, ExternalLink, ShieldCheck } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
-export default function OverdueReminderPage() {
+function ReminderContent() {
   const params = useParams();
   const branchId = String(params?.branchId || "");
   const [data, setData] = useState<any>(null);
@@ -140,5 +140,19 @@ export default function OverdueReminderPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function OverdueReminderPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center p-4 text-sm">
+          Loading payment details...
+        </div>
+      }
+    >
+      <ReminderContent />
+    </Suspense>
   );
 }
