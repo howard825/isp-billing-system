@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock, ExternalLink } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
+const MAIN_DOMAINS = ["swifftnet.site", "www.swifftnet.site", "localhost", "127.0.0.1"];
 
 export default function ClientPortalPage() {
   const [accountNumber, setAccountNumber] = useState("");
@@ -13,6 +15,10 @@ export default function ClientPortalPage() {
   const [error, setError] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [sub, setSub] = useState<any>(null);
+
+  // White-label custom domain branding
+  const [tenantBrand, setTenantBrand] = useState<any>(null);
+  const [isCustomDomain, setIsCustomDomain] = useState(false);
 
   // Payment Proof Form
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
@@ -28,6 +34,19 @@ export default function ClientPortalPage() {
   const [submittingTicket, setSubmittingTicket] = useState(false);
 
   useEffect(() => {
+    const hostname = window.location.hostname.toLowerCase().replace(/^www\./, "");
+    const main = MAIN_DOMAINS.includes(hostname) || hostname.endsWith(".vercel.app");
+
+    if (!main) {
+      setIsCustomDomain(true);
+      fetch(`${API_BASE}/api/public/tenant-by-domain?domain=${encodeURIComponent(hostname)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data) setTenantBrand(data);
+        })
+        .catch(() => {});
+    }
+
     const savedCreds = localStorage.getItem("rms_portal_creds");
     if (savedCreds) {
       const { acct, last4 } = JSON.parse(savedCreds);
@@ -136,7 +155,35 @@ export default function ClientPortalPage() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <Navbar />
+      {isCustomDomain ? (
+        <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              {tenantBrand?.logoUrl && (
+                <img
+                  src={tenantBrand.logoUrl}
+                  alt={tenantBrand.companyName || "ISP Logo"}
+                  className="h-9 w-auto rounded-lg object-contain"
+                />
+              )}
+              <div>
+                <p className="font-bold text-white text-sm leading-tight">
+                  {tenantBrand?.companyName || sub?.tenant?.companyName || "Subscriber Portal"}
+                </p>
+                <p className="text-[11px] text-slate-400">Client Self-Service Portal</p>
+              </div>
+            </div>
+            <Link
+              href="/login"
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition"
+            >
+              Admin Login
+            </Link>
+          </div>
+        </header>
+      ) : (
+        <Navbar />
+      )}
 
       {!sub ? (
         <div className="max-w-md mx-auto px-4 py-14">
@@ -145,10 +192,20 @@ export default function ClientPortalPage() {
             className="bg-slate-900 border border-slate-800 rounded-3xl p-7 space-y-5 shadow-2xl"
           >
             <div className="text-center space-y-1.5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <h1 className="text-xl font-bold text-white">Subscriber Self-Service Portal</h1>
+              {tenantBrand?.logoUrl ? (
+                <img
+                  src={tenantBrand.logoUrl}
+                  alt={tenantBrand.companyName || "ISP Logo"}
+                  className="h-14 w-auto mx-auto rounded-xl object-contain mb-2"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+              )}
+              <h1 className="text-xl font-bold text-white">
+                {tenantBrand?.companyName || "Subscriber Self-Service Portal"}
+              </h1>
               <p className="text-xs text-slate-400">
                 Mag-log in gamit ang iyong <strong>Account Number</strong> at huling <strong>4 na numero ng cellphone</strong>.
               </p>
@@ -204,7 +261,7 @@ export default function ClientPortalPage() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-wrap justify-between items-center gap-4">
             <div>
               <p className="text-xs text-emerald-400 font-bold uppercase tracking-wider">
-                {sub.tenant?.companyName || "ISP Subscriber Portal"} • {sub.branch?.name}
+                {sub.tenant?.companyName || tenantBrand?.companyName || "ISP Subscriber Portal"} • {sub.branch?.name}
               </p>
               <h1 className="text-2xl font-bold text-white mt-0.5">{sub.fullName}</h1>
               <p className="text-xs text-slate-400 mt-0.5">
