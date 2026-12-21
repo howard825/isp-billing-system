@@ -9,25 +9,32 @@ export default function DomainBranding() {
   useEffect(() => {
     const hostname = window.location.hostname.toLowerCase().replace(/^www\./, "");
     const isMain = MAIN_DOMAINS.includes(hostname) || hostname.endsWith(".vercel.app");
-    if (isMain) return;
+
+    if (isMain) {
+      document.title = "RMS Billing System";
+      return;
+    }
 
     fetch(`${API_BASE}/api/public/tenant-by-domain?domain=${encodeURIComponent(hostname)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((tenant) => {
         if (!tenant) return;
 
-        // Update browser tab title
-        document.title = `${tenant.companyName} — Client Portal`;
+        // 1. Palitan ang browser tab title ng Company Name ng ISP owner
+        if (tenant.companyName) {
+          document.title = `${tenant.companyName} — Client Portal`;
+        }
 
-        // Update favicon
+        // 2. Palitan ang favicon ng Logo ng ISP owner
         if (tenant.logoUrl) {
-          let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
-          if (!link) {
-            link = document.createElement("link");
-            link.rel = "icon";
-            document.head.appendChild(link);
-          }
+          // Tanggalin muna ang default Next.js icon links
+          const existingIcons = document.querySelectorAll("link[rel*='icon']");
+          existingIcons.forEach((el) => el.remove());
+
+          const link = document.createElement("link");
+          link.rel = "icon";
           link.href = tenant.logoUrl;
+          document.head.appendChild(link);
         }
       })
       .catch(() => {});
