@@ -15,6 +15,7 @@ export default function RemoteVpnPage() {
   const [sendingOtp, setSendingOtp] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
   const [orderForm, setOrderForm] = useState({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [kickingId, setKickingId] = useState<string | null>(null);
@@ -122,8 +123,14 @@ export default function RemoteVpnPage() {
 
   const handleProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 4 * 1024 * 1024) return alert("Max 4MB image.");
+    if (!file) {
+      setOrderForm((prev) => ({ ...prev, proofImageUrl: "" }));
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      e.target.value = "";
+      return alert("Max 4MB image.");
+    }
     const reader = new FileReader();
     reader.onloadend = () => {
       setOrderForm((prev) => ({ ...prev, proofImageUrl: String(reader.result || "") }));
@@ -134,6 +141,9 @@ export default function RemoteVpnPage() {
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    if (!orderForm.proofImageUrl) {
+      return alert("Required ang upload ng GCash proof of payment screenshot.");
+    }
     setLoading(true);
     const res = await fetch(`${API_URL}/api/vpn/orders`, {
       method: "POST",
@@ -146,6 +156,7 @@ export default function RemoteVpnPage() {
 
     alert(data.message);
     setOrderForm({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+    setFileInputKey((k) => k + 1);
     fetchOrders(token);
   };
 
@@ -292,7 +303,7 @@ export default function RemoteVpnPage() {
             <Plus className="w-4 h-4 text-emerald-400" /> Buy New Remote VPN Slot
           </h2>
           <p className="text-xs text-slate-400">
-            Magpadala ng bayad sa GCash: <strong className="text-emerald-400">0968-385-9759</strong> (₱30/month o ₱300/year), pagkatapos ay ilagay ang Reference Number sa ibaba.
+            Magpadala ng bayad sa GCash: <strong className="text-emerald-400">0968-385-9759</strong> (₱30/month o ₱300/year), pagkatapos ay ilagay ang Reference Number at i-upload ang screenshot sa ibaba.
           </p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input
@@ -318,6 +329,8 @@ export default function RemoteVpnPage() {
               className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
             />
             <input
+              key={fileInputKey}
+              required
               type="file"
               accept="image/*"
               onChange={handleProofUpload}
