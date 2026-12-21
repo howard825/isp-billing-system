@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { MessageCircle, X, Send, Paperclip, Image as ImageIcon, Loader2 } from "lucide-react";
+import { MessageCircle, X, Send, Paperclip, Image as ImageIcon, Loader2, Bot } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
@@ -240,14 +240,34 @@ export default function SupportChatWidget({ source }: SupportChatWidgetProps) {
         </div>
       )}
 
-      {/* Floating Toggle Button */}
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-lg shadow-emerald-500/25 flex items-center justify-center transition transform hover:scale-105"
-        aria-label="Open Support Chat"
-      >
-        {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
-      </button>
+      {/* Floating Toggle Button with Robot Badge */}
+      <div className="flex flex-col items-end gap-1.5">
+        {!open && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold shadow-lg animate-bounce"
+          >
+            <Bot className="w-4 h-4 text-emerald-400" />
+            <span>Need Help?</span>
+          </button>
+        )}
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className="relative w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-lg shadow-emerald-500/25 flex items-center justify-center transition transform hover:scale-105"
+          aria-label="Open Support Chat"
+        >
+          {open ? (
+            <X className="w-6 h-6" />
+          ) : (
+            <>
+              <Bot className="w-7 h-7" />
+              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-300 border-2 border-slate-950 animate-ping" />
+              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-300 border-2 border-slate-950" />
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

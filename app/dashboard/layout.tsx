@@ -15,6 +15,7 @@ import {
   MapPin,
   UserCircle2,
   Shield,
+  MessageCircle,
 } from "lucide-react";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -58,6 +59,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       ? [
           { href: "/dashboard/tenants", label: "SaaS Tenants", icon: Building2 },
           { href: "/dashboard/vpn-orders", label: "VPN Orders", icon: Shield },
+          { href: "/dashboard/support-chat", label: "Support Chat", icon: MessageCircle },
         ]
       : []),
   ];
