@@ -43,6 +43,10 @@ function ReceiptContent() {
   const sub = invoice.subscriber || {};
   const plan = sub.plan || {};
   const branch = sub.branch || {};
+  const customDomain = sub.tenant?.customDomain?.trim();
+  const portalUrl = customDomain
+    ? `https://${customDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "")}/portal`
+    : "https://swifftnet.site/portal";
   const payments = Array.isArray(invoice.payments) ? invoice.payments : [];
   const totalPaid = payments.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
   const amountDue = Math.max(0, Number(invoice.amount || 0) - totalPaid);
@@ -263,7 +267,13 @@ function ReceiptContent() {
             <p>
               Send your payment via <strong>GCash</strong> to{" "}
               <strong className="text-slate-900">{config?.supportPhone || branch?.gcashNumber || "your branch GCash number"}</strong>, then upload your proof of payment at{" "}
-              <strong className="text-emerald-700">https://swifftnet.site/portal</strong> using your Account No. ({sub.accountNumber}).
+              <a
+                href={portalUrl}
+                className="font-bold text-emerald-700 hover:underline"
+              >
+                {portalUrl}
+              </a>{" "}
+              using your Account No. ({sub.accountNumber}).
             </p>
             <p className="text-[11px] text-slate-500 pt-1">
               Please settle your bill on or before the due date to avoid temporary service interruption.
