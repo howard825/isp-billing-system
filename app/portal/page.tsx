@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
-import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock, ExternalLink } from "lucide-react";
+import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock, ExternalLink, RefreshCw } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 const MAIN_DOMAINS = ["swifftnet.site", "www.swifftnet.site", "localhost", "127.0.0.1"];
@@ -15,6 +15,7 @@ export default function ClientPortalPage() {
   const [error, setError] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [sub, setSub] = useState<any>(null);
+  const [checkingConn, setCheckingConn] = useState(false);
 
   // White-label custom domain branding
   const [tenantBrand, setTenantBrand] = useState<any>(null);
@@ -56,6 +57,28 @@ export default function ClientPortalPage() {
     }
   }, []);
 
+  const checkLiveConnection = async (jwtToken: string) => {
+    setCheckingConn(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/portal/connection-status`, {
+        headers: { Authorization: `Bearer ${jwtToken}` },
+      });
+      const data = await res.json();
+      setSub((prev: any) => (prev ? { ...prev, connection: data } : prev));
+    } catch {
+      setSub((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              connection: { state: "ROUTER_UNREACHABLE", online: false },
+            }
+          : prev
+      );
+    } finally {
+      setCheckingConn(false);
+    }
+  };
+
   const performLogin = async (acct: string, last4: string, silent = false) => {
     if (!silent) setLoading(true);
     setError("");
@@ -78,6 +101,8 @@ export default function ClientPortalPage() {
           setSelectedInvoiceId(firstUnpaid.id);
           setPayAmount(String(firstUnpaid.amount));
         }
+        // Non-blocking background check sa MikroTik status
+        checkLiveConnection(data.token);
       }
     } catch {
       if (!silent) setError("Hindi makakonekta sa billing server.");
@@ -272,15 +297,38 @@ export default function ClientPortalPage() {
 
             <div className="flex items-center gap-3">
               <div className="text-right">
-                {sub.connection?.online ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold">
-                    <Wifi className="w-3.5 h-3.5" /> Modem Online ({sub.connection.uptime})
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-bold">
-                    <WifiOff className="w-3.5 h-3.5" /> Modem Offline
-                  </span>
-                )}
+                <div className="inline-flex items-center gap-2">
+                  {checkingConn || sub.connection?.checking ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800 text-slate-300 text-xs font-semibold">
+                      <span className="w-2 h-2 rounded-full bg-slate-400 animate-pulse" />
+                      Checking live status...
+                    </span>
+                  ) : sub.connection?.state === "ONLINE" || sub.connection?.online ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold">
+                      <Wifi className="w-3.5 h-3.5" /> Modem Online {sub.connection.uptime ? `(${sub.connection.uptime})` : ""}
+                    </span>
+                  ) : sub.connection?.state === "ROUTER_UNREACHABLE" ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-bold">
+                      <WifiOff className="w-3.5 h-3.5" /> Router Offline / Status Unavailable
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 text-rose-400 text-xs font-bold">
+                      <WifiOff className="w-3.5 h-3.5" /> Modem Offline
+                      {sub.connection?.lastLoggedOut ? ` • ${sub.connection.lastLoggedOut}` : ""}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => token && checkLiveConnection(token)}
+                    disabled={checkingConn}
+                    title="Refresh live connection status"
+                    className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingConn ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+
                 <p className="text-[11px] text-slate-400 mt-1">
                   Account Status:{" "}
                   <strong className={sub.status === "ACTIVE" ? "text-emerald-400" : "text-rose-400"}>
