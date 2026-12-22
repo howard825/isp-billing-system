@@ -19,6 +19,7 @@ import {
   Network,
   Zap,
   MailCheck,
+  Play,
 } from "lucide-react";
 
 export default function LandingPage() {
@@ -71,6 +72,12 @@ export default function LandingPage() {
         </form>
 
         <div className="flex flex-wrap justify-center gap-4 mt-6 text-sm">
+          <Link
+            href="/demo"
+            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold inline-flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition"
+          >
+            <Play className="w-4 h-4 fill-current" /> Try Live Demo
+          </Link>
           <Link
             href="/apply"
             className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium inline-flex items-center gap-2"
@@ -415,6 +422,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <p>© 2026 RMS Billing • Powered by RMS Internet Solution. All rights reserved.</p>
           <div className="flex items-center gap-5">
+            <Link href="/demo" className="text-emerald-400 hover:underline font-medium">Live Demo</Link>
             <Link href="/apply" className="hover:text-slate-300">Apply for Service</Link>
             <Link href="/portal" className="hover:text-slate-300">Client Portal</Link>
             <Link href="/vpn" className="hover:text-slate-300">Remote VPN</Link>
