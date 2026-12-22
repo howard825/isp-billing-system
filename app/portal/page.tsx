@@ -3,7 +3,22 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
-import { Wifi, WifiOff, Receipt, Upload, LifeBuoy, LogOut, ShieldCheck, CheckCircle2, Clock, ExternalLink, RefreshCw } from "lucide-react";
+import {
+  Wifi,
+  WifiOff,
+  Receipt,
+  Upload,
+  LifeBuoy,
+  LogOut,
+  ShieldCheck,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  RefreshCw,
+  Router,
+  Smartphone,
+  RotateCcw,
+} from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 const MAIN_DOMAINS = ["swifftnet.site", "www.swifftnet.site", "localhost", "127.0.0.1"];
@@ -33,6 +48,15 @@ export default function ClientPortalPage() {
   const [ticketCategory, setTicketCategory] = useState("LOS / Red Light Blinking");
   const [ticketDesc, setTicketDesc] = useState("");
   const [submittingTicket, setSubmittingTicket] = useState(false);
+
+  // Modem / WiFi (GenieACS TR-069)
+  const [wifiInfo, setWifiInfo] = useState<any>(null);
+  const [wifiLoading, setWifiLoading] = useState(false);
+  const [wifiError, setWifiError] = useState("");
+  const [newSsid, setNewSsid] = useState("");
+  const [newWifiPass, setNewWifiPass] = useState("");
+  const [savingWifi, setSavingWifi] = useState(false);
+  const [rebooting, setRebooting] = useState(false);
 
   useEffect(() => {
     const hostname = window.location.hostname.toLowerCase().replace(/^www\./, "");
@@ -79,6 +103,29 @@ export default function ClientPortalPage() {
     }
   };
 
+  const fetchWifiInfo = async (jwtToken: string) => {
+    setWifiLoading(true);
+    setWifiError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/portal/wifi-info`, {
+        headers: { Authorization: `Bearer ${jwtToken}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWifiError(data.error || "Hindi ma-load ang modem info.");
+        setWifiInfo(null);
+      } else {
+        setWifiInfo(data);
+        if (data.ssid24) setNewSsid(data.ssid24);
+      }
+    } catch {
+      setWifiError("Hindi makakonekta sa remote modem service.");
+      setWifiInfo(null);
+    } finally {
+      setWifiLoading(false);
+    }
+  };
+
   const performLogin = async (acct: string, last4: string, silent = false) => {
     if (!silent) setLoading(true);
     setError("");
@@ -101,8 +148,8 @@ export default function ClientPortalPage() {
           setSelectedInvoiceId(firstUnpaid.id);
           setPayAmount(String(firstUnpaid.amount));
         }
-        // Non-blocking background check sa MikroTik status
         checkLiveConnection(data.token);
+        fetchWifiInfo(data.token);
       }
     } catch {
       if (!silent) setError("Hindi makakonekta sa billing server.");
@@ -120,6 +167,7 @@ export default function ClientPortalPage() {
     localStorage.removeItem("rms_portal_creds");
     setToken(null);
     setSub(null);
+    setWifiInfo(null);
     setPhoneLast4("");
   };
 
@@ -171,6 +219,52 @@ export default function ClientPortalPage() {
     if (res.ok) {
       setTicketDesc("");
       performLogin(accountNumber, phoneLast4, true);
+    }
+  };
+
+  const handleWifiUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setSavingWifi(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/portal/wifi-update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          ssid: newSsid.trim(),
+          password: newWifiPass || undefined,
+        }),
+      });
+      const data = await res.json();
+      alert(data.message || data.error);
+      if (res.ok) {
+        setNewWifiPass("");
+        fetchWifiInfo(token);
+      }
+    } catch {
+      alert("Hindi ma-update ang WiFi settings.");
+    } finally {
+      setSavingWifi(false);
+    }
+  };
+
+  const handleRebootModem = async () => {
+    if (!token) return;
+    if (!confirm("Sigurado ka bang gusto mong i-reboot ang modem mo? Mawawala ang internet sa loob ng 1–2 minutes.")) {
+      return;
+    }
+    setRebooting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/portal/onu-reboot`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      alert(data.message || data.error);
+    } catch {
+      alert("Hindi maipadala ang reboot command.");
+    } finally {
+      setRebooting(false);
     }
   };
 
@@ -365,6 +459,104 @@ export default function ClientPortalPage() {
                 {sub.branch?.gcashNumber || "Contact Admin"}
               </p>
             </div>
+          </div>
+
+          {/* MY MODEM & WIFI (REMOTE TR-069 / GENIEACS) */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-white text-sm flex items-center gap-2">
+                <Router className="w-4 h-4 text-emerald-400" /> My Modem & WiFi
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => token && fetchWifiInfo(token)}
+                  disabled={wifiLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 hover:text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${wifiLoading ? "animate-spin" : ""}`} />
+                  Refresh Modem
+                </button>
+                {wifiInfo && (
+                  <button
+                    type="button"
+                    onClick={handleRebootModem}
+                    disabled={rebooting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${rebooting ? "animate-spin" : ""}`} />
+                    {rebooting ? "Rebooting..." : "Reboot Modem"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {wifiLoading && !wifiInfo ? (
+              <p className="text-xs text-slate-400">Checking modem WiFi & connected devices...</p>
+            ) : wifiError ? (
+              <p className="text-xs text-slate-500">{wifiError}</p>
+            ) : wifiInfo ? (
+              <div className="grid lg:grid-cols-2 gap-5">
+                {/* Connected Devices */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-400">
+                      Model: <strong className="text-slate-200">{wifiInfo.model}</strong>
+                      {wifiInfo.rxPower ? ` • RX: ${wifiInfo.rxPower}` : ""}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold">
+                      <Smartphone className="w-3 h-3" /> {wifiInfo.connectedCount} Connected
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                    {(wifiInfo.hosts || []).map((h: any, idx: number) => (
+                      <div
+                        key={`${h.mac}-${idx}`}
+                        className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-white">{h.name}</p>
+                          <p className="text-[10px] text-slate-500 font-mono">{h.mac}</p>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-300">{h.ip}</span>
+                      </div>
+                    ))}
+                    {(wifiInfo.hosts || []).length === 0 && (
+                      <p className="text-xs text-slate-500">Walang active connected devices na na-detect.</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Change WiFi SSID / Password */}
+                <form onSubmit={handleWifiUpdate} className="space-y-3">
+                  <p className="text-xs font-semibold text-slate-300">
+                    Change WiFi Name / Password (2.4GHz)
+                  </p>
+                  <input
+                    type="text"
+                    placeholder="New WiFi Name (SSID)"
+                    value={newSsid}
+                    onChange={(e) => setNewSsid(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    type="password"
+                    placeholder="New WiFi Password (min 8 chars, leave blank to keep)"
+                    value={newWifiPass}
+                    onChange={(e) => setNewWifiPass(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <button
+                    disabled={savingWifi}
+                    type="submit"
+                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs disabled:opacity-50"
+                  >
+                    {savingWifi ? "Updating WiFi..." : "Save & Apply WiFi Settings"}
+                  </button>
+                </form>
+              </div>
+            ) : null}
           </div>
 
           <div className="grid lg:grid-cols-2 gap-6">

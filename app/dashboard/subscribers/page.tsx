@@ -2,7 +2,23 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { Plus, Search, Power, UserCheck, Pencil, Trash2, Activity, RotateCcw, Calculator, RefreshCw, Wifi, WifiOff } from "lucide-react";
+import {
+  Plus,
+  Search,
+  Power,
+  UserCheck,
+  Pencil,
+  Trash2,
+  Activity,
+  RotateCcw,
+  Calculator,
+  RefreshCw,
+  Wifi,
+  WifiOff,
+  Router,
+  Smartphone,
+  X,
+} from "lucide-react";
 
 function formatMikrotikLogout(raw?: string | null) {
   if (!raw) return "No logout record";
@@ -41,6 +57,15 @@ export default function SubscribersPage() {
   const [liveMap, setLiveMap] = useState<Record<string, any>>({});
   const [lastChecked, setLastChecked] = useState<string | null>(null);
   const [refreshingLive, setRefreshingLive] = useState(false);
+
+  // Remote ONU WiFi & Connected Devices Modal
+  const [wifiModalSub, setWifiModalSub] = useState<any>(null);
+  const [wifiInfo, setWifiInfo] = useState<any>(null);
+  const [wifiLoading, setWifiLoading] = useState(false);
+  const [wifiError, setWifiError] = useState("");
+  const [newSsid, setNewSsid] = useState("");
+  const [newWifiPass, setNewWifiPass] = useState("");
+  const [savingWifi, setSavingWifi] = useState(false);
 
   const emptyForm = {
     accountNumber: "",
@@ -199,6 +224,56 @@ export default function SubscribersPage() {
     if (!confirm("Send remote reboot command to client ONU?")) return;
     const res = await apiFetch(`/api/subscribers/${id}/onu-reboot`, { method: "POST" });
     alert(res.message || res.error);
+  };
+
+  const openWifiModal = async (s: any) => {
+    setWifiModalSub(s);
+    setWifiInfo(null);
+    setWifiError("");
+    setNewSsid("");
+    setNewWifiPass("");
+    setWifiLoading(true);
+    try {
+      const res = await apiFetch(`/api/subscribers/${s.id}/onu-wifi-info`);
+      if (res?.error) {
+        setWifiError(res.error);
+      } else {
+        setWifiInfo(res);
+        if (res?.ssid24) setNewSsid(res.ssid24);
+      }
+    } catch {
+      setWifiError("Hindi ma-load ang ONU WiFi info.");
+    } finally {
+      setWifiLoading(false);
+    }
+  };
+
+  const refreshWifiModal = () => {
+    if (wifiModalSub) openWifiModal(wifiModalSub);
+  };
+
+  const handleSaveWifi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wifiModalSub) return;
+    setSavingWifi(true);
+    try {
+      const res = await apiFetch(`/api/subscribers/${wifiModalSub.id}/onu-wifi-update`, {
+        method: "POST",
+        body: JSON.stringify({
+          ssid: newSsid.trim(),
+          password: newWifiPass || undefined,
+        }),
+      });
+      alert(res.message || res.error);
+      if (!res.error) {
+        setNewWifiPass("");
+        refreshWifiModal();
+      }
+    } catch {
+      alert("Hindi ma-update ang WiFi settings.");
+    } finally {
+      setSavingWifi(false);
+    }
   };
 
   const prefillFromApplication = (app: any) => {
@@ -477,6 +552,9 @@ export default function SubscribersPage() {
                             </button>
                             {s.onuSerial && (
                               <>
+                                <button onClick={() => openWifiModal(s)} title="Manage WiFi, Password & Connected Devices" className="p-1.5 rounded-lg bg-slate-800 hover:bg-sky-500/20 hover:text-sky-300 text-slate-300">
+                                  <Router className="w-3.5 h-3.5" />
+                                </button>
                                 <button onClick={() => checkOnuSignal(s.id)} title="Check ONU Optical Signal" className="p-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 text-slate-300">
                                   <Activity className="w-3.5 h-3.5" />
                                 </button>
@@ -519,6 +597,115 @@ export default function SubscribersPage() {
           </div>
         </div>
       </div>
+
+      {/* REMOTE ONU WIFI & CONNECTED DEVICES MODAL */}
+      {wifiModalSub && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl p-6 space-y-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Router className="w-4 h-4 text-sky-400" />
+                  Remote ONU Control — {wifiModalSub.fullName}
+                </h3>
+                <p className="text-xs text-slate-400 font-mono mt-0.5">
+                  {wifiModalSub.accountNumber} • SN: {wifiModalSub.onuSerial}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWifiModalSub(null)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {wifiLoading ? (
+              <p className="text-xs text-slate-400 py-6 text-center">Loading ONU WiFi info & connected devices from GenieACS...</p>
+            ) : wifiError ? (
+              <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {wifiError}
+              </div>
+            ) : wifiInfo ? (
+              <div className="grid md:grid-cols-2 gap-5">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-400">
+                      {wifiInfo.model} {wifiInfo.rxPower ? `• RX: ${wifiInfo.rxPower}` : ""}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold">
+                      <Smartphone className="w-3 h-3" /> {wifiInfo.connectedCount} Connected
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                    {(wifiInfo.hosts || []).map((h: any, idx: number) => (
+                      <div
+                        key={`${h.mac}-${idx}`}
+                        className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-white">{h.name}</p>
+                          <p className="text-[10px] text-slate-500 font-mono">{h.mac}</p>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-300">{h.ip}</span>
+                      </div>
+                    ))}
+                    {(wifiInfo.hosts || []).length === 0 && (
+                      <p className="text-xs text-slate-500">Walang active connected devices na na-detect.</p>
+                    )}
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveWifi} className="space-y-3">
+                  <p className="text-xs font-semibold text-slate-300">
+                    Change WiFi Name / Password (2.4GHz)
+                  </p>
+                  <input
+                    type="text"
+                    placeholder="New WiFi Name (SSID)"
+                    value={newSsid}
+                    onChange={(e) => setNewSsid(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    type="password"
+                    placeholder="New WiFi Password (min 8 chars)"
+                    value={newWifiPass}
+                    onChange={(e) => setNewWifiPass(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <button
+                    disabled={savingWifi}
+                    type="submit"
+                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs disabled:opacity-50"
+                  >
+                    {savingWifi ? "Applying to ONU..." : "Save & Apply WiFi Settings"}
+                  </button>
+
+                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={refreshWifiModal}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => rebootOnu(wifiModalSub.id)}
+                      className="px-3 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Reboot ONU
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
