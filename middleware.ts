@@ -13,6 +13,13 @@ const MAIN_DOMAINS = [
 const ALLOWED_PREFIXES = [
   "/portal",
   "/reminder",
+  "/receipt",
+  "/invoices",
+  "/invoice",
+  "/si",
+  "/soa",
+  "/pay",
+  "/apply",
   "/login",
   "/dashboard",
   "/api",
