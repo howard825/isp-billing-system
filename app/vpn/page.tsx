@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import SupportChatWidget from "@/components/SupportChatWidget";
-import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power, Trash2, Network } from "lucide-react";
+import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power, Trash2, Network, X, RotateCcw } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
@@ -26,6 +26,12 @@ export default function RemoteVpnPage() {
   const [extraPortOrderId, setExtraPortOrderId] = useState<string | null>(null);
   const [extraForm, setExtraForm] = useState({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
   const [extraSubmitting, setExtraSubmitting] = useState(false);
+
+  // Renew Modal State
+  const [renewOrder, setRenewOrder] = useState<any | null>(null);
+  const [renewForm, setRenewForm] = useState({ planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+  const [renewFileKey, setRenewFileKey] = useState(0);
+  const [renewSubmitting, setRenewSubmitting] = useState(false);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -159,6 +165,60 @@ export default function RemoteVpnPage() {
       setExtraForm((prev) => ({ ...prev, proofImageUrl: String(reader.result || "") }));
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleRenewProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setRenewForm((prev) => ({ ...prev, proofImageUrl: "" }));
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      e.target.value = "";
+      return alert("Max 4MB image.");
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setRenewForm((prev) => ({ ...prev, proofImageUrl: String(reader.result || "") }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const openRenewModal = (order: any) => {
+    setRenewOrder(order);
+    setRenewForm({
+      planCycle: order.planCycle === "YEARLY" ? "YEARLY" : "MONTHLY",
+      referenceNo: "",
+      proofImageUrl: "",
+    });
+    setRenewFileKey((k) => k + 1);
+  };
+
+  const handleRenewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !renewOrder) return;
+    if (!renewForm.referenceNo.trim() || !renewForm.proofImageUrl) {
+      return alert("Ilagay ang GCash Reference No. at i-upload ang proof of payment screenshot.");
+    }
+    setRenewSubmitting(true);
+    try {
+      const res = await fetch(`${API_URL}/api/vpn/orders/${renewOrder.id}/renew`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(renewForm),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Renewal failed.");
+      alert(data.message || "Renewal submitted successfully!");
+      setRenewOrder(null);
+      setRenewForm({ planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+      fetchOrders(token);
+    } finally {
+      setRenewSubmitting(false);
+    }
   };
 
   const handleCreateOrder = async (e: React.FormEvent) => {
@@ -418,6 +478,7 @@ export default function RemoteVpnPage() {
             orders.map((o) => {
               const extraPorts = o.extraPorts || [];
               const nextIsFree = extraPorts.length === 0;
+              const canRenew = o.status === "ACTIVE" || o.status === "EXPIRED";
               return (
                 <div key={o.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
@@ -451,6 +512,15 @@ export default function RemoteVpnPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {canRenew && (
+                        <button
+                          type="button"
+                          onClick={() => openRenewModal(o)}
+                          className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Renew
+                        </button>
+                      )}
                       {o.status === "ACTIVE" && (
                         <>
                           <span
@@ -486,6 +556,8 @@ export default function RemoteVpnPage() {
                         className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
                           o.status === "ACTIVE"
                             ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                            : o.status === "EXPIRED"
+                            ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
                             : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
                         }`}
                       >
@@ -495,8 +567,10 @@ export default function RemoteVpnPage() {
                   </div>
 
                   {o.status !== "ACTIVE" ? (
-                    <p className="text-xs text-amber-300">
-                      Bine-verify pa ng admin ang iyong bayad. Lalabas dito ang SSTP credentials, Winbox port, at SSH port kapag na-activate na.
+                    <p className={`text-xs ${o.status === "EXPIRED" ? "text-rose-300" : "text-amber-300"}`}>
+                      {o.status === "EXPIRED"
+                        ? "Nag-expire na ang VPN slot na ito. I-click ang Renew button sa itaas para ma-extend at ma-reactivate."
+                        : "Bine-verify pa ng admin ang iyong bayad. Lalabas dito ang SSTP credentials, Winbox port, at SSH port kapag na-activate na."}
                     </p>
                   ) : (
                     <div className="space-y-4 text-xs text-slate-300 leading-relaxed">
@@ -534,7 +608,7 @@ export default function RemoteVpnPage() {
                           <p className="font-bold text-white flex items-center gap-1.5">
                             <Network className="w-4 h-4 text-emerald-400" /> Extra Ports (TCP Only)
                             <span className="text-[10px] font-normal text-slate-400">
-                              • 1st extra port FREE, 2nd+ ₱10 each
+                              - 1st extra port FREE, 2nd+ ₱10 each
                             </span>
                           </p>
                           <button
@@ -711,6 +785,88 @@ export default function RemoteVpnPage() {
           )}
         </div>
       </div>
+
+      {/* RENEW MODAL */}
+      {renewOrder && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-emerald-400" /> Renew VPN Slot
+                </h3>
+                <p className="text-[11px] text-slate-400">{renewOrder.label}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRenewOrder(null)}
+                className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Magpadala ng bayad sa GCash: <strong className="text-emerald-400">0968-385-9759</strong> (HO***D KI*****Y R.),
+              ilagay ang Reference No., at i-upload ang screenshot ng resibo.
+            </p>
+
+            <form onSubmit={handleRenewSubmit} className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">Plan Cycle</label>
+                <select
+                  value={renewForm.planCycle}
+                  onChange={(e) => setRenewForm({ ...renewForm, planCycle: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                >
+                  <option value="MONTHLY">Monthly — ₱30 (+30 days)</option>
+                  <option value="YEARLY">Yearly — ₱300 (+365 days, Save ₱60)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">GCash Reference No.</label>
+                <input
+                  required
+                  placeholder="Enter Reference No."
+                  value={renewForm.referenceNo}
+                  onChange={(e) => setRenewForm({ ...renewForm, referenceNo: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">GCash Receipt Screenshot</label>
+                <input
+                  key={renewFileKey}
+                  required
+                  type="file"
+                  accept="image/*"
+                  onChange={handleRenewProofUpload}
+                  className="w-full text-xs text-slate-400 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRenewOrder(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={renewSubmitting}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold disabled:opacity-50"
+                >
+                  {renewSubmitting ? "Submitting..." : "Submit Renewal"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <SupportChatWidget source="VPN" />
     </div>
