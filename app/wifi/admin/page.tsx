@@ -18,6 +18,9 @@ import {
   LogOut,
   Lock,
   Cpu,
+  KeyRound,
+  Mail,
+  ShieldCheck,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
@@ -59,13 +62,16 @@ export default function PisoWifiAdminPage() {
   const [generatedVouchers, setGeneratedVouchers] = useState<any[]>([]);
   const [generating, setGenerating] = useState(false);
 
-  // Vendos / ESP Firmware
+  // Vendos / ESP Firmware & Licensing
   const [vendos, setVendos] = useState<any[]>([]);
   const [vendoForm, setVendoForm] = useState({
     name: "",
     routerId: "main-router",
     type: "MAIN",
   });
+  const [licenseInputs, setLicenseInputs] = useState<Record<string, string>>({});
+  const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [startingTrial, setStartingTrial] = useState(false);
 
   // Sales & Setup Script
   const [salesData, setSalesData] = useState<{ totalPhp: number; count: number; sales: any[] }>({
@@ -81,6 +87,9 @@ export default function PisoWifiAdminPage() {
   } | null>(null);
 
   const selectedSite = sites.find((s) => s.id === selectedSiteId) || null;
+
+  const trialExpiresAt = selectedSite?.trialExpiresAt ? new Date(selectedSite.trialExpiresAt) : null;
+  const isTrialActive = trialExpiresAt ? trialExpiresAt > new Date() : false;
 
   // Check saved token on mount
   useEffect(() => {
@@ -136,34 +145,56 @@ export default function PisoWifiAdminPage() {
     setTimeout(() => setCopied(null), 1500);
   };
 
+  // Option A: Dual Coin Slot + TB74 Bill Acceptor Firmware Generator
   const buildFirmwareCode = (deviceKey: string, board: "ESP8266" | "ESP32") => {
     const isEsp32 = board === "ESP32";
     return `#include <${isEsp32 ? "WiFi.h" : "ESP8266WiFi.h"}>
 #include <${isEsp32 ? "HTTPClient.h" : "ESP8266HTTPClient.h"}>
 #include <WiFiClientSecure.h>
 
+// 1. WiFi ng Hotspot / Router
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
 
+// 2. Cloud API + Device Key
 const char* API_URL    = "${API_URL}/api/piso/vendo/pulse";
 const char* DEVICE_KEY = "${deviceKey}";
 
-const int COIN_PIN = 14; // NodeMCU D5 / ESP32 GPIO14
+// 3. Hardware Pins (NodeMCU ESP8266 / ESP32)
+const int COIN_PIN = 14; // D5 sa NodeMCU (Coin Slot Signal)
+const int BILL_PIN = 12; // D6 sa NodeMCU (TB74 Bill Acceptor Signal - Pulse mode)
 
-volatile int pulseCount = 0;
-volatile unsigned long lastPulseMs = 0;
-const unsigned long PULSE_DEBOUNCE_MS = 60;
-const unsigned long COIN_TIMEOUT_MS   = 450;
+// Multipliers (TB74 default = 1 pulse per PHP 10)
+const int COIN_MULTIPLIER = 1;
+const int BILL_MULTIPLIER = 10;
+
+volatile int coinPulses = 0;
+volatile unsigned long lastCoinMs = 0;
+
+volatile int billPulses = 0;
+volatile unsigned long lastBillMs = 0;
+
+const unsigned long COIN_DEBOUNCE_MS = 60;
+const unsigned long BILL_DEBOUNCE_MS = 120;
+const unsigned long SEND_TIMEOUT_MS  = 500;
 
 void IRAM_ATTR handleCoinPulse() {
   unsigned long now = millis();
-  if (now - lastPulseMs > PULSE_DEBOUNCE_MS) {
-    pulseCount++;
-    lastPulseMs = now;
+  if (now - lastCoinMs > COIN_DEBOUNCE_MS) {
+    coinPulses++;
+    lastCoinMs = now;
   }
 }
 
-void sendPulseToCloud(int amountPhp) {
+void IRAM_ATTR handleBillPulse() {
+  unsigned long now = millis();
+  if (now - lastBillMs > BILL_DEBOUNCE_MS) {
+    billPulses++;
+    lastBillMs = now;
+  }
+}
+
+void sendPulseToCloud(int amountPhp, const char* source) {
   if (WiFi.status() != WL_CONNECTED) return;
   WiFiClientSecure client;
   client.setInsecure();
@@ -171,28 +202,43 @@ void sendPulseToCloud(int amountPhp) {
   http.begin(client, API_URL);
   http.addHeader("Content-Type", "application/json");
   http.addHeader("x-device-key", DEVICE_KEY);
-  String payload = "{\\"amountPhp\\":" + String(amountPhp) + ",\\"source\\":\\"COIN\\"}";
+
+  String payload = "{\\"amountPhp\\":" + String(amountPhp) + ",\\"source\\":\\"" + String(source) + "\\"}";
   int code = http.POST(payload);
-  Serial.println("[CLOUD] Sent PHP " + String(amountPhp) + " -> HTTP " + String(code));
+  Serial.println("[CLOUD] " + String(source) + " PHP " + String(amountPhp) + " -> HTTP " + String(code));
   http.end();
 }
 
 void setup() {
   Serial.begin(115200);
   pinMode(COIN_PIN, INPUT_PULLUP);
+  pinMode(BILL_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(COIN_PIN), handleCoinPulse, FALLING);
+  attachInterrupt(digitalPinToInterrupt(BILL_PIN), handleBillPulse, FALLING);
+
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  Serial.print("Connecting");
   while (WiFi.status() != WL_CONNECTED) { delay(400); Serial.print("."); }
   Serial.println("\\nConnected! IP: " + WiFi.localIP().toString());
 }
 
 void loop() {
-  if (pulseCount > 0 && (millis() - lastPulseMs > COIN_TIMEOUT_MS)) {
+  unsigned long now = millis();
+
+  if (coinPulses > 0 && (now - lastCoinMs > SEND_TIMEOUT_MS)) {
     noInterrupts();
-    int amount = pulseCount;
-    pulseCount = 0;
+    int totalCoin = coinPulses * COIN_MULTIPLIER;
+    coinPulses = 0;
     interrupts();
-    sendPulseToCloud(amount);
+    sendPulseToCloud(totalCoin, "COIN");
+  }
+
+  if (billPulses > 0 && (now - lastBillMs > SEND_TIMEOUT_MS)) {
+    noInterrupts();
+    int totalBill = billPulses * BILL_MULTIPLIER;
+    billPulses = 0;
+    interrupts();
+    sendPulseToCloud(totalBill, "BILL");
   }
 }`;
   };
@@ -334,6 +380,50 @@ void loop() {
     loadSiteDetails(selectedSiteId);
   };
 
+  const handleStartTrial = async () => {
+    if (!selectedSiteId) return;
+    setStartingTrial(true);
+    try {
+      const res = await fetch(
+        `${API_URL}/api/piso/admin/sites/${encodeURIComponent(selectedSiteId)}/start-trial`,
+        {
+          method: "POST",
+          headers: authHeaders(),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Failed to start free trial.");
+      alert("7-Day Free Trial activated!");
+      await loadSites();
+      await loadSiteDetails(selectedSiteId);
+    } finally {
+      setStartingTrial(false);
+    }
+  };
+
+  const handleActivateLicense = async (vendoId: string) => {
+    const key = (licenseInputs[vendoId] || "").trim().toUpperCase();
+    if (!key) return alert("Ilagay muna ang iyong License Key.");
+    setActivatingId(vendoId);
+    try {
+      const res = await fetch(
+        `${API_URL}/api/piso/admin/vendos/${encodeURIComponent(vendoId)}/activate-license`,
+        {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ licenseKey: key }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Failed to activate license.");
+      alert(data.message || "License activated!");
+      setLicenseInputs((prev) => ({ ...prev, [vendoId]: "" }));
+      await loadSiteDetails(selectedSiteId);
+    } finally {
+      setActivatingId(null);
+    }
+  };
+
   const downloadLoginHtml = () => {
     if (!setupData) return;
     const blob = new Blob([setupData.loginHtml], { type: "text/html" });
@@ -419,7 +509,7 @@ void loop() {
               <Wifi className="w-5 h-5 text-emerald-400" /> PisoWiFi Cloud Admin
             </h1>
             <p className="text-xs text-slate-400">
-              Manage sites, rates, vouchers, vendos, at MikroTik Hotspot setup scripts.
+              Manage sites, rates, vouchers, vendos, licenses, at MikroTik Hotspot setup scripts.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -755,103 +845,234 @@ void loop() {
               </div>
             )}
 
-            {/* TAB: VENDOS & FIRMWARE */}
+            {/* TAB: VENDOS, LICENSES & FIRMWARE */}
             {activeTab === "vendos" && (
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">Hardware Vendos & ESP Firmware</h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Gumawa ng Vendo device para makuha ang <strong>Device Key</strong> at auto-generated{" "}
-                    <code className="text-emerald-400">.ino</code> firmware.
-                  </p>
+              <div className="space-y-5">
+                {/* 7-Day Free Trial Banner */}
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      Site Trial & License Status
+                    </h2>
+                    {isTrialActive ? (
+                      <p className="text-xs text-emerald-300">
+                        Active ang <strong>7-Day Free Trial</strong> hanggang{" "}
+                        <strong>{trialExpiresAt?.toLocaleString()}</strong>.
+                      </p>
+                    ) : selectedSite?.trialUsed ? (
+                      <p className="text-xs text-amber-300">
+                        Tapos na ang 7-day free trial sa site na ito. Mag-activate ng Lifetime License sa bawat vendo.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        May <strong>1-time 7-Day Free Trial</strong> ang site na ito para ma-test ang lahat ng vendos bago bumili ng license.
+                      </p>
+                    )}
+                  </div>
+                  {!selectedSite?.trialUsed && (
+                    <button
+                      type="button"
+                      disabled={startingTrial}
+                      onClick={handleStartTrial}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold disabled:opacity-50"
+                    >
+                      {startingTrial ? "Starting..." : "Start 7-Day Free Trial"}
+                    </button>
+                  )}
                 </div>
 
-                <form onSubmit={handleCreateVendo} className="grid sm:grid-cols-4 gap-3">
-                  <input
-                    required
-                    placeholder="Vendo Name (e.g. Box 1 - Tindahan)"
-                    value={vendoForm.name}
-                    onChange={(e) => setVendoForm({ ...vendoForm, name: e.target.value })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
-                  />
-                  <input
-                    required
-                    placeholder="Router ID"
-                    value={vendoForm.routerId}
-                    onChange={(e) => setVendoForm({ ...vendoForm, routerId: e.target.value })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
-                  />
-                  <select
-                    value={vendoForm.type}
-                    onChange={(e) => setVendoForm({ ...vendoForm, type: e.target.value })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
-                  >
-                    <option value="MAIN">MAIN</option>
-                    <option value="SUB">SUB</option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs"
-                  >
-                    Add Vendo
-                  </button>
-                </form>
-
-                <div className="space-y-3">
-                  {vendos.length === 0 ? (
-                    <p className="text-xs text-slate-400">
-                      Wala pang naka-register na vendo sa site na ito.
+                {/* Add Vendo & List */}
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-white">Hardware Vendos & ESP Firmware</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Gumawa ng Vendo device para makuha ang <strong>Device Key</strong> at auto-generated{" "}
+                      <code className="text-emerald-400">.ino</code> firmware (Coin Slot + TB74 Bill Acceptor).
                     </p>
-                  ) : (
-                    vendos.map((v) => (
-                      <div
-                        key={v.id}
-                        className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-bold text-white">
-                              {v.name}{" "}
-                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
-                                {v.type}
-                              </span>
-                            </p>
-                            <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              Key: <span className="text-emerald-400">{v.deviceKey}</span>
-                            </p>
+                  </div>
+
+                  <form onSubmit={handleCreateVendo} className="grid sm:grid-cols-4 gap-3">
+                    <input
+                      required
+                      placeholder="Vendo Name (e.g. Box 1 - Tindahan)"
+                      value={vendoForm.name}
+                      onChange={(e) => setVendoForm({ ...vendoForm, name: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                    />
+                    <input
+                      required
+                      placeholder="Router ID"
+                      value={vendoForm.routerId}
+                      onChange={(e) => setVendoForm({ ...vendoForm, routerId: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                    />
+                    <select
+                      value={vendoForm.type}
+                      onChange={(e) => setVendoForm({ ...vendoForm, type: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                    >
+                      <option value="MAIN">MAIN (₱300 Lifetime)</option>
+                      <option value="SUB">SUB (₱200 Lifetime)</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs"
+                    >
+                      Add Vendo
+                    </button>
+                  </form>
+
+                  <div className="space-y-3">
+                    {vendos.length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        Wala pang naka-register na vendo sa site na ito.
+                      </p>
+                    ) : (
+                      vendos.map((v) => {
+                        const isLicensed = v.licenseStatus === "LICENSED" && Boolean(v.licenseKey);
+                        return (
+                          <div
+                            key={v.id}
+                            className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-xs font-bold text-white flex flex-wrap items-center gap-1.5">
+                                  {v.name}
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                                    {v.type}
+                                  </span>
+                                  {isLicensed ? (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
+                                      LICENSED (Lifetime)
+                                    </span>
+                                  ) : isTrialActive ? (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 font-bold">
+                                      7-DAY TRIAL
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold">
+                                      UNLICENSED
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                                  Key: <span className="text-emerald-400">{v.deviceKey}</span>
+                                </p>
+                                {isLicensed && (
+                                  <p className="text-[11px] text-slate-400 font-mono">
+                                    License: <span className="text-sky-400">{v.licenseKey}</span>
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(`key-${v.id}`, v.deviceKey)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+                                >
+                                  {copied === `key-${v.id}` ? (
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  {copied === `key-${v.id}` ? "Copied!" : "Copy Key"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadFirmware(v.name, v.deviceKey, "ESP8266")}
+                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" /> ESP8266 .ino
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadFirmware(v.name, v.deviceKey, "ESP32")}
+                                  className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" /> ESP32 .ino
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Activate License Key Input */}
+                            {!isLicensed && (
+                              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-2">
+                                <input
+                                  placeholder={`Enter ${v.type} License Key (e.g. SWF-${v.type}-XXXX-XXXX)`}
+                                  value={licenseInputs[v.id] || ""}
+                                  onChange={(e) =>
+                                    setLicenseInputs((prev) => ({
+                                      ...prev,
+                                      [v.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono uppercase focus:outline-none focus:border-emerald-500"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={activatingId === v.id}
+                                  onClick={() => handleActivateLicense(v.id)}
+                                  className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 disabled:opacity-50"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                  {activatingId === v.id ? "Activating..." : "Activate License"}
+                                </button>
+                              </div>
+                            )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => copyText(`key-${v.id}`, v.deviceKey)}
-                              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
-                            >
-                              {copied === `key-${v.id}` ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                              {copied === `key-${v.id}` ? "Copied!" : "Copy Key"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => downloadFirmware(v.name, v.deviceKey, "ESP8266")}
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
-                            >
-                              <Download className="w-3 h-3" /> ESP8266 .ino
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => downloadFirmware(v.name, v.deviceKey, "ESP32")}
-                              className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
-                            >
-                              <Download className="w-3 h-3" /> ESP32 .ino
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Manual Payment Instructions Box */}
+                <div className="bg-slate-900 border border-amber-500/30 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-2">
+                    <Mail className="w-4 h-4" /> Paano bumili ng Lifetime License?
+                  </h3>
+                  <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                      <p className="text-slate-400">MAIN Vendo License</p>
+                      <p className="text-lg font-extrabold text-emerald-400">₱300 <span className="text-[11px] font-normal text-slate-400">one-time / lifetime</span></p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                      <p className="text-slate-400">SUB Vendo License</p>
+                      <p className="text-lg font-extrabold text-sky-400">₱200 <span className="text-[11px] font-normal text-slate-400">one-time / lifetime</span></p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Ipadala ang iyong <strong>proof of payment (screenshot/receipt)</strong> sa{" "}
+                    <a
+                      href="mailto:billing@swifftnet.site"
+                      className="text-emerald-400 font-bold underline"
+                    >
+                      billing@swifftnet.site
+                    </a>{" "}
+                    kasama ang mga sumusunod na detalye:
+                  </p>
+                  <ol className="list-decimal list-inside text-xs text-slate-300 space-y-1">
+                    <li>
+                      <strong>Purpose:</strong> PisoWiFi Lifetime License (<code>MAIN</code> o <code>SUB</code>) at kung ilang pcs
+                    </li>
+                    <li>
+                      <strong>Registered Account Email:</strong> email na ginamit sa pag-login sa <code>/wifi/admin</code>
+                    </li>
+                    <li>
+                      <strong>Site Name & Site ID:</strong>{" "}
+                      <span className="font-mono text-emerald-400">
+                        {selectedSite?.name} ({selectedSiteId})
+                      </span>
+                    </li>
+                    <li>
+                      <strong>Vendo Name & Type</strong> (kung para sa existing vendo)
+                    </li>
+                    <li>
+                      <strong>Payment Reference Number & Sender Name</strong>
+                    </li>
+                  </ol>
                 </div>
               </div>
             )}
