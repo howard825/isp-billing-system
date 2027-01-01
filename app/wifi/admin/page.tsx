@@ -15,11 +15,23 @@ import {
   BarChart3,
   ArrowLeft,
   RefreshCw,
+  LogOut,
+  Lock,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
+const TOKEN_KEY = "pisowifi_admin_token";
 
 export default function PisoWifiAdminPage() {
+  // Auth State
+  const [token, setToken] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
+
+  // Dashboard State
   const [sites, setSites] = useState<any[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"overview" | "rates" | "vouchers" | "setup">("setup");
@@ -59,6 +71,53 @@ export default function PisoWifiAdminPage() {
 
   const selectedSite = sites.find((s) => s.id === selectedSiteId) || null;
 
+  // Check saved token on mount
+  useEffect(() => {
+    const saved =
+      localStorage.getItem(TOKEN_KEY) ||
+      localStorage.getItem("token") ||
+      localStorage.getItem("rms_vpn_token");
+    if (saved) setToken(saved);
+    setAuthChecked(true);
+  }, []);
+
+  const authHeaders = (extra: Record<string, string> = {}) => ({
+    ...extra,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  });
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    setLoginLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.error || "Invalid email or password.");
+        return;
+      }
+      localStorage.setItem(TOKEN_KEY, data.token);
+      setToken(data.token);
+      setLoginPassword("");
+    } catch {
+      setLoginError("Hindi maka-connect sa server. Pakicheck ang internet o API.");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setSites([]);
+    setSelectedSiteId("");
+  };
+
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
     setCopied(key);
@@ -66,9 +125,16 @@ export default function PisoWifiAdminPage() {
   };
 
   const loadSites = async () => {
+    if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/api/piso/admin/sites`);
+      const res = await fetch(`${API_URL}/api/piso/admin/sites`, {
+        headers: authHeaders(),
+      });
+      if (res.status === 401 || res.status === 403) {
+        handleLogout();
+        return;
+      }
       if (res.ok) {
         const list = await res.json();
         setSites(list);
@@ -82,11 +148,15 @@ export default function PisoWifiAdminPage() {
   };
 
   const loadSiteDetails = async (siteId: string) => {
-    if (!siteId) return;
+    if (!siteId || !token) return;
     try {
       const [salesRes, setupRes] = await Promise.all([
-        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/sales`),
-        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/setup-script`),
+        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/sales`, {
+          headers: authHeaders(),
+        }),
+        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/setup-script`, {
+          headers: authHeaders(),
+        }),
       ]);
       if (salesRes.ok) setSalesData(await salesRes.json());
       if (setupRes.ok) setSetupData(await setupRes.json());
@@ -94,24 +164,24 @@ export default function PisoWifiAdminPage() {
   };
 
   useEffect(() => {
-    loadSites();
-  }, []);
+    if (token) loadSites();
+  }, [token]);
 
   useEffect(() => {
-    if (selectedSiteId) {
+    if (selectedSiteId && token) {
       loadSiteDetails(selectedSiteId);
       const s = sites.find((x) => x.id === selectedSiteId);
       if (s?.rates?.length > 0 && !voucherForm.rateId) {
         setVoucherForm((prev) => ({ ...prev, rateId: s.rates[0].id }));
       }
     }
-  }, [selectedSiteId, sites]);
+  }, [selectedSiteId, sites, token]);
 
   const handleCreateSite = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch(`${API_URL}/api/piso/admin/sites`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(siteForm),
     });
     const data = await res.json();
@@ -127,7 +197,7 @@ export default function PisoWifiAdminPage() {
     if (!selectedSiteId) return;
     const res = await fetch(`${API_URL}/api/piso/admin/sites/${selectedSiteId}/rates`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(rateForm),
     });
     const data = await res.json();
@@ -145,7 +215,7 @@ export default function PisoWifiAdminPage() {
     try {
       const res = await fetch(`${API_URL}/api/piso/admin/vouchers/generate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           siteId: selectedSiteId,
           rateId: voucherForm.rateId,
@@ -172,6 +242,70 @@ export default function PisoWifiAdminPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (!authChecked) return null;
+
+  // LOGIN SCREEN
+  if (!token) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <form
+          onSubmit={handleLogin}
+          className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4"
+        >
+          <div className="text-center space-y-1">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mx-auto">
+              <Lock className="w-5 h-5 text-emerald-400" />
+            </div>
+            <h1 className="text-lg font-extrabold text-white pt-1">PisoWiFi Admin Login</h1>
+            <p className="text-xs text-slate-400">
+              Mag-sign in gamit ang iyong admin account.
+            </p>
+          </div>
+
+          {loginError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs text-center">
+              {loginError}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <input
+              required
+              type="email"
+              placeholder="Admin Email"
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500"
+            />
+            <input
+              required
+              type="password"
+              placeholder="Password"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loginLoading}
+            className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs disabled:opacity-50"
+          >
+            {loginLoading ? "Signing in..." : "Sign In"}
+          </button>
+
+          <Link
+            href="/wifi"
+            className="block text-center text-[11px] text-slate-400 hover:text-emerald-400"
+          >
+            ← Back to PisoWiFi Portal
+          </Link>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8">
@@ -205,6 +339,13 @@ export default function PisoWifiAdminPage() {
               title="Refresh"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-3 py-2 rounded-xl bg-slate-950 border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 text-xs font-bold flex items-center gap-1.5"
+              title="Logout"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Logout
             </button>
           </div>
         </div>
@@ -294,7 +435,7 @@ export default function PisoWifiAdminPage() {
               ))}
             </div>
 
-            {/* TAB: MIKROTIK SETUP (Step 2) */}
+            {/* TAB: MIKROTIK SETUP */}
             {activeTab === "setup" && (
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
                 <div>
@@ -310,7 +451,6 @@ export default function PisoWifiAdminPage() {
                   <p className="text-xs text-slate-400">Loading setup script...</p>
                 ) : (
                   <>
-                    {/* 1. Walled Garden */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
@@ -330,7 +470,6 @@ export default function PisoWifiAdminPage() {
                       </pre>
                     </div>
 
-                    {/* 2. login.html */}
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
