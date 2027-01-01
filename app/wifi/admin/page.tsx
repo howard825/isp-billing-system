@@ -17,6 +17,7 @@ import {
   RefreshCw,
   LogOut,
   Lock,
+  Cpu,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
@@ -34,7 +35,9 @@ export default function PisoWifiAdminPage() {
   // Dashboard State
   const [sites, setSites] = useState<any[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"overview" | "rates" | "vouchers" | "setup">("setup");
+  const [activeTab, setActiveTab] = useState<
+    "overview" | "rates" | "vouchers" | "setup" | "vendos"
+  >("setup");
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -55,6 +58,14 @@ export default function PisoWifiAdminPage() {
   const [voucherForm, setVoucherForm] = useState({ rateId: "", count: "10", prefix: "SW" });
   const [generatedVouchers, setGeneratedVouchers] = useState<any[]>([]);
   const [generating, setGenerating] = useState(false);
+
+  // Vendos / ESP Firmware
+  const [vendos, setVendos] = useState<any[]>([]);
+  const [vendoForm, setVendoForm] = useState({
+    name: "",
+    routerId: "main-router",
+    type: "MAIN",
+  });
 
   // Sales & Setup Script
   const [salesData, setSalesData] = useState<{ totalPhp: number; count: number; sales: any[] }>({
@@ -116,12 +127,85 @@ export default function PisoWifiAdminPage() {
     setToken(null);
     setSites([]);
     setSelectedSiteId("");
+    setVendos([]);
   };
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
     setCopied(key);
     setTimeout(() => setCopied(null), 1500);
+  };
+
+  const buildFirmwareCode = (deviceKey: string, board: "ESP8266" | "ESP32") => {
+    const isEsp32 = board === "ESP32";
+    return `#include <${isEsp32 ? "WiFi.h" : "ESP8266WiFi.h"}>
+#include <${isEsp32 ? "HTTPClient.h" : "ESP8266HTTPClient.h"}>
+#include <WiFiClientSecure.h>
+
+const char* WIFI_SSID = "YOUR_WIFI_SSID";
+const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
+
+const char* API_URL    = "${API_URL}/api/piso/vendo/pulse";
+const char* DEVICE_KEY = "${deviceKey}";
+
+const int COIN_PIN = 14; // NodeMCU D5 / ESP32 GPIO14
+
+volatile int pulseCount = 0;
+volatile unsigned long lastPulseMs = 0;
+const unsigned long PULSE_DEBOUNCE_MS = 60;
+const unsigned long COIN_TIMEOUT_MS   = 450;
+
+void IRAM_ATTR handleCoinPulse() {
+  unsigned long now = millis();
+  if (now - lastPulseMs > PULSE_DEBOUNCE_MS) {
+    pulseCount++;
+    lastPulseMs = now;
+  }
+}
+
+void sendPulseToCloud(int amountPhp) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.begin(client, API_URL);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("x-device-key", DEVICE_KEY);
+  String payload = "{\\"amountPhp\\":" + String(amountPhp) + ",\\"source\\":\\"COIN\\"}";
+  int code = http.POST(payload);
+  Serial.println("[CLOUD] Sent PHP " + String(amountPhp) + " -> HTTP " + String(code));
+  http.end();
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(COIN_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(COIN_PIN), handleCoinPulse, FALLING);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) { delay(400); Serial.print("."); }
+  Serial.println("\\nConnected! IP: " + WiFi.localIP().toString());
+}
+
+void loop() {
+  if (pulseCount > 0 && (millis() - lastPulseMs > COIN_TIMEOUT_MS)) {
+    noInterrupts();
+    int amount = pulseCount;
+    pulseCount = 0;
+    interrupts();
+    sendPulseToCloud(amount);
+  }
+}`;
+  };
+
+  const downloadFirmware = (vendoName: string, deviceKey: string, board: "ESP8266" | "ESP32") => {
+    const code = buildFirmwareCode(deviceKey, board);
+    const blob = new Blob([code], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `SwifftNet_${vendoName.replace(/\s+/g, "_")}_${board}.ino`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const loadSites = async () => {
@@ -150,16 +234,20 @@ export default function PisoWifiAdminPage() {
   const loadSiteDetails = async (siteId: string) => {
     if (!siteId || !token) return;
     try {
-      const [salesRes, setupRes] = await Promise.all([
+      const [salesRes, setupRes, vendosRes] = await Promise.all([
         fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/sales`, {
           headers: authHeaders(),
         }),
         fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/setup-script`, {
           headers: authHeaders(),
         }),
+        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/vendos`, {
+          headers: authHeaders(),
+        }),
       ]);
       if (salesRes.ok) setSalesData(await salesRes.json());
       if (setupRes.ok) setSetupData(await setupRes.json());
+      if (vendosRes.ok) setVendos(await vendosRes.json());
     } catch {}
   };
 
@@ -230,6 +318,20 @@ export default function PisoWifiAdminPage() {
     } finally {
       setGenerating(false);
     }
+  };
+
+  const handleCreateVendo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSiteId) return;
+    const res = await fetch(`${API_URL}/api/piso/admin/sites/${selectedSiteId}/vendos`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(vendoForm),
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || "Failed to create vendo.");
+    setVendoForm({ name: "", routerId: "main-router", type: "MAIN" });
+    loadSiteDetails(selectedSiteId);
   };
 
   const downloadLoginHtml = () => {
@@ -317,7 +419,7 @@ export default function PisoWifiAdminPage() {
               <Wifi className="w-5 h-5 text-emerald-400" /> PisoWiFi Cloud Admin
             </h1>
             <p className="text-xs text-slate-400">
-              Manage sites, rates, vouchers, at MikroTik Hotspot setup scripts.
+              Manage sites, rates, vouchers, vendos, at MikroTik Hotspot setup scripts.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -420,6 +522,7 @@ export default function PisoWifiAdminPage() {
                 { id: "overview", label: "Overview & Sales", icon: BarChart3 },
                 { id: "rates", label: "WiFi Rates", icon: Clock },
                 { id: "vouchers", label: "Vouchers", icon: Ticket },
+                { id: "vendos", label: "Vendos & Firmware", icon: Cpu },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -649,6 +752,107 @@ export default function PisoWifiAdminPage() {
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* TAB: VENDOS & FIRMWARE */}
+            {activeTab === "vendos" && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+                <div>
+                  <h2 className="text-sm font-extrabold text-white">Hardware Vendos & ESP Firmware</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Gumawa ng Vendo device para makuha ang <strong>Device Key</strong> at auto-generated{" "}
+                    <code className="text-emerald-400">.ino</code> firmware.
+                  </p>
+                </div>
+
+                <form onSubmit={handleCreateVendo} className="grid sm:grid-cols-4 gap-3">
+                  <input
+                    required
+                    placeholder="Vendo Name (e.g. Box 1 - Tindahan)"
+                    value={vendoForm.name}
+                    onChange={(e) => setVendoForm({ ...vendoForm, name: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    required
+                    placeholder="Router ID"
+                    value={vendoForm.routerId}
+                    onChange={(e) => setVendoForm({ ...vendoForm, routerId: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <select
+                    value={vendoForm.type}
+                    onChange={(e) => setVendoForm({ ...vendoForm, type: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  >
+                    <option value="MAIN">MAIN</option>
+                    <option value="SUB">SUB</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs"
+                  >
+                    Add Vendo
+                  </button>
+                </form>
+
+                <div className="space-y-3">
+                  {vendos.length === 0 ? (
+                    <p className="text-xs text-slate-400">
+                      Wala pang naka-register na vendo sa site na ito.
+                    </p>
+                  ) : (
+                    vendos.map((v) => (
+                      <div
+                        key={v.id}
+                        className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-white">
+                              {v.name}{" "}
+                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                                {v.type}
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                              Key: <span className="text-emerald-400">{v.deviceKey}</span>
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => copyText(`key-${v.id}`, v.deviceKey)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+                            >
+                              {copied === `key-${v.id}` ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              {copied === `key-${v.id}` ? "Copied!" : "Copy Key"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadFirmware(v.name, v.deviceKey, "ESP8266")}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+                            >
+                              <Download className="w-3 h-3" /> ESP8266 .ino
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadFirmware(v.name, v.deviceKey, "ESP32")}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+                            >
+                              <Download className="w-3 h-3" /> ESP32 .ino
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             )}
           </>
