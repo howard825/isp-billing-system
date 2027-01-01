@@ -1044,7 +1044,7 @@ void loop() {
                     </div>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Ipadala ang iyong <strong>proof of payment (screenshot/receipt)</strong> sa{" "}
+                    Ipadala ang iyong <strong>proof of payment (screenshot/receipt) ng GCASH 0968 385 9759</strong> sa{" "}
                     <a
                       href="mailto:billing@swifftnet.site"
                       className="text-emerald-400 font-bold underline"
