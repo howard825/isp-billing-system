@@ -1,0 +1,520 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Wifi,
+  Plus,
+  Copy,
+  Check,
+  Download,
+  Terminal,
+  FileCode,
+  Ticket,
+  Clock,
+  BarChart3,
+  ArrowLeft,
+  RefreshCw,
+} from "lucide-react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
+
+export default function PisoWifiAdminPage() {
+  const [sites, setSites] = useState<any[]>([]);
+  const [selectedSiteId, setSelectedSiteId] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<"overview" | "rates" | "vouchers" | "setup">("setup");
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  // Create Site
+  const [showNewSite, setShowNewSite] = useState(false);
+  const [siteForm, setSiteForm] = useState({ name: "", address: "", hostSharePercent: "0" });
+
+  // Add Rate
+  const [rateForm, setRateForm] = useState({
+    label: "1 Hour",
+    amountPhp: "5",
+    minutes: "60",
+    speedLimitDown: "5M",
+    speedLimitUp: "5M",
+  });
+
+  // Voucher Generator
+  const [voucherForm, setVoucherForm] = useState({ rateId: "", count: "10", prefix: "SW" });
+  const [generatedVouchers, setGeneratedVouchers] = useState<any[]>([]);
+  const [generating, setGenerating] = useState(false);
+
+  // Sales & Setup Script
+  const [salesData, setSalesData] = useState<{ totalPhp: number; count: number; sales: any[] }>({
+    totalPhp: 0,
+    count: 0,
+    sales: [],
+  });
+  const [setupData, setSetupData] = useState<{
+    site: { id: string; name: string };
+    portalUrl: string;
+    walledGardenScript: string;
+    loginHtml: string;
+  } | null>(null);
+
+  const selectedSite = sites.find((s) => s.id === selectedSiteId) || null;
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(null), 1500);
+  };
+
+  const loadSites = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/piso/admin/sites`);
+      if (res.ok) {
+        const list = await res.json();
+        setSites(list);
+        if (list.length > 0 && !selectedSiteId) {
+          setSelectedSiteId(list[0].id);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadSiteDetails = async (siteId: string) => {
+    if (!siteId) return;
+    try {
+      const [salesRes, setupRes] = await Promise.all([
+        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/sales`),
+        fetch(`${API_URL}/api/piso/admin/sites/${encodeURIComponent(siteId)}/setup-script`),
+      ]);
+      if (salesRes.ok) setSalesData(await salesRes.json());
+      if (setupRes.ok) setSetupData(await setupRes.json());
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadSites();
+  }, []);
+
+  useEffect(() => {
+    if (selectedSiteId) {
+      loadSiteDetails(selectedSiteId);
+      const s = sites.find((x) => x.id === selectedSiteId);
+      if (s?.rates?.length > 0 && !voucherForm.rateId) {
+        setVoucherForm((prev) => ({ ...prev, rateId: s.rates[0].id }));
+      }
+    }
+  }, [selectedSiteId, sites]);
+
+  const handleCreateSite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch(`${API_URL}/api/piso/admin/sites`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(siteForm),
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || "Failed to create site.");
+    setShowNewSite(false);
+    setSiteForm({ name: "", address: "", hostSharePercent: "0" });
+    await loadSites();
+    setSelectedSiteId(data.id);
+  };
+
+  const handleCreateRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSiteId) return;
+    const res = await fetch(`${API_URL}/api/piso/admin/sites/${selectedSiteId}/rates`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(rateForm),
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || "Failed to add rate.");
+    alert("Rate added!");
+    loadSites();
+  };
+
+  const handleGenerateVouchers = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSiteId || !voucherForm.rateId) {
+      return alert("Pumili muna ng rate.");
+    }
+    setGenerating(true);
+    try {
+      const res = await fetch(`${API_URL}/api/piso/admin/vouchers/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          siteId: selectedSiteId,
+          rateId: voucherForm.rateId,
+          count: Number(voucherForm.count),
+          prefix: voucherForm.prefix,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Failed to generate vouchers.");
+      setGeneratedVouchers(data.vouchers || []);
+      alert(data.message);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const downloadLoginHtml = () => {
+    if (!setupData) return;
+    const blob = new Blob([setupData.loginHtml], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "login.html";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div>
+            <h1 className="text-lg font-extrabold text-white flex items-center gap-2">
+              <Wifi className="w-5 h-5 text-emerald-400" /> PisoWiFi Cloud Admin
+            </h1>
+            <p className="text-xs text-slate-400">
+              Manage sites, rates, vouchers, at MikroTik Hotspot setup scripts.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/wifi"
+              className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Portal Preview
+            </Link>
+            <button
+              onClick={() => setShowNewSite(!showNewSite)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Site
+            </button>
+            <button
+              onClick={loadSites}
+              className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-emerald-400 hover:border-emerald-500/40"
+              title="Refresh"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Create New Site Form */}
+        {showNewSite && (
+          <form
+            onSubmit={handleCreateSite}
+            className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 space-y-3"
+          >
+            <h2 className="text-sm font-bold text-white">Create New PisoWiFi Site</h2>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <input
+                required
+                placeholder="Site Name (e.g. Tindahan ni Ate)"
+                value={siteForm.name}
+                onChange={(e) => setSiteForm({ ...siteForm, name: e.target.value })}
+                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+              />
+              <input
+                placeholder="Address (optional)"
+                value={siteForm.address}
+                onChange={(e) => setSiteForm({ ...siteForm, address: e.target.value })}
+                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+              />
+              <input
+                type="number"
+                min={0}
+                max={100}
+                placeholder="Host Share %"
+                value={siteForm.hostSharePercent}
+                onChange={(e) => setSiteForm({ ...siteForm, hostSharePercent: e.target.value })}
+                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold"
+            >
+              Save Site
+            </button>
+          </form>
+        )}
+
+        {/* Site Selector */}
+        {sites.length === 0 ? (
+          <div className="text-center py-12 bg-slate-900/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+            Wala ka pang PisoWiFi site. I-click ang <strong>New Site</strong> sa itaas para magsimula.
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              {sites.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => setSelectedSiteId(s.id)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                    selectedSiteId === s.id
+                      ? "bg-emerald-500/20 border-emerald-500 text-emerald-300"
+                      : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+
+            {/* Tabs */}
+            <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+              {[
+                { id: "setup", label: "MikroTik Setup", icon: Terminal },
+                { id: "overview", label: "Overview & Sales", icon: BarChart3 },
+                { id: "rates", label: "WiFi Rates", icon: Clock },
+                { id: "vouchers", label: "Vouchers", icon: Ticket },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id as any)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                    activeTab === tab.id
+                      ? "bg-emerald-500 text-slate-950"
+                      : "bg-slate-900 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  <tab.icon className="w-3.5 h-3.5" /> {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* TAB: MIKROTIK SETUP (Step 2) */}
+            {activeTab === "setup" && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+                <div>
+                  <h2 className="text-sm font-extrabold text-white">
+                    MikroTik Hotspot Setup — {selectedSite?.name}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Site ID: <span className="font-mono text-emerald-400">{selectedSiteId}</span>
+                  </p>
+                </div>
+
+                {!setupData ? (
+                  <p className="text-xs text-slate-400">Loading setup script...</p>
+                ) : (
+                  <>
+                    {/* 1. Walled Garden */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                          <Terminal className="w-3.5 h-3.5 text-emerald-400" /> 1. Walled Garden Script (New Terminal)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyText("wg", setupData.walledGardenScript)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-bold flex items-center gap-1"
+                        >
+                          {copied === "wg" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {copied === "wg" ? "Copied!" : "Copy Script"}
+                        </button>
+                      </div>
+                      <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-emerald-300 overflow-x-auto">
+                        {setupData.walledGardenScript}
+                      </pre>
+                    </div>
+
+                    {/* 2. login.html */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                          <FileCode className="w-3.5 h-3.5 text-emerald-400" /> 2. Captive Portal Redirect (login.html)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyText("html", setupData.loginHtml)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+                          >
+                            {copied === "html" ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            {copied === "html" ? "Copied!" : "Copy Code"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={downloadLoginHtml}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-[11px] font-extrabold flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" /> Download login.html
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        I-upload ito sa MikroTik Winbox → <strong>Files</strong> → <strong>hotspot/login.html</strong>.
+                      </p>
+                      <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-56">
+                        {setupData.loginHtml}
+                      </pre>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* TAB: OVERVIEW & SALES */}
+            {activeTab === "overview" && (
+              <div className="space-y-4">
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800">
+                    <p className="text-xs text-slate-400">Total Sales</p>
+                    <p className="text-2xl font-extrabold text-emerald-400 mt-1">₱{salesData.totalPhp}</p>
+                  </div>
+                  <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800">
+                    <p className="text-xs text-slate-400">Transactions</p>
+                    <p className="text-2xl font-extrabold text-white mt-1">{salesData.count}</p>
+                  </div>
+                  <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800">
+                    <p className="text-xs text-slate-400">Sessions</p>
+                    <p className="text-2xl font-extrabold text-white mt-1">
+                      {selectedSite?._count?.sessions || 0}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB: RATES */}
+            {activeTab === "rates" && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+                <form onSubmit={handleCreateRate} className="grid sm:grid-cols-5 gap-3">
+                  <input
+                    required
+                    placeholder="Label (e.g. 1 Hour)"
+                    value={rateForm.label}
+                    onChange={(e) => setRateForm({ ...rateForm, label: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    required
+                    type="number"
+                    placeholder="Price (₱)"
+                    value={rateForm.amountPhp}
+                    onChange={(e) => setRateForm({ ...rateForm, amountPhp: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    required
+                    type="number"
+                    placeholder="Minutes"
+                    value={rateForm.minutes}
+                    onChange={(e) => setRateForm({ ...rateForm, minutes: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    placeholder="Down (e.g. 5M)"
+                    value={rateForm.speedLimitDown}
+                    onChange={(e) => setRateForm({ ...rateForm, speedLimitDown: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs"
+                  >
+                    Add Rate
+                  </button>
+                </form>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {(selectedSite?.rates || []).map((r: any) => (
+                    <div
+                      key={r.id}
+                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-white">{r.label}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {r.minutes} mins • {r.speedLimitDown}/{r.speedLimitUp}
+                        </p>
+                      </div>
+                      <span className="text-sm font-extrabold text-emerald-400">₱{r.amountPhp}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB: VOUCHERS */}
+            {activeTab === "vouchers" && (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+                <form onSubmit={handleGenerateVouchers} className="grid sm:grid-cols-4 gap-3">
+                  <select
+                    required
+                    value={voucherForm.rateId}
+                    onChange={(e) => setVoucherForm({ ...voucherForm, rateId: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  >
+                    <option value="">Select Rate...</option>
+                    {(selectedSite?.rates || []).map((r: any) => (
+                      <option key={r.id} value={r.id}>
+                        ₱{r.amountPhp} — {r.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    placeholder="Qty (max 200)"
+                    value={voucherForm.count}
+                    onChange={(e) => setVoucherForm({ ...voucherForm, count: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                  />
+                  <input
+                    placeholder="Prefix (e.g. SW)"
+                    value={voucherForm.prefix}
+                    onChange={(e) => setVoucherForm({ ...voucherForm, prefix: e.target.value })}
+                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono uppercase"
+                  />
+                  <button
+                    type="submit"
+                    disabled={generating}
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs disabled:opacity-50"
+                  >
+                    {generating ? "Generating..." : "Generate Vouchers"}
+                  </button>
+                </form>
+
+                {generatedVouchers.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                    {generatedVouchers.map((v) => (
+                      <button
+                        key={v.code}
+                        type="button"
+                        onClick={() => copyText(v.code, v.code)}
+                        className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 text-center"
+                      >
+                        <p className="font-mono text-xs font-bold text-emerald-400">{v.code}</p>
+                        <p className="text-[10px] text-slate-400">
+                          {copied === v.code ? "Copied!" : `${v.minutes} mins`}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
