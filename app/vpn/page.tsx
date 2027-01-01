@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import SupportChatWidget from "@/components/SupportChatWidget";
-import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power, Trash2, Network, X, RotateCcw } from "lucide-react";
+import { Shield, Copy, Check, Plus, LogOut, Terminal, Wifi, ArrowLeft, RefreshCw, Power, Trash2, Network, X, RotateCcw, Sparkles } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://billing-api.swifftnet.site";
 
@@ -15,23 +15,29 @@ export default function RemoteVpnPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
-  const [orderForm, setOrderForm] = useState({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+  const [orderForm, setOrderForm] = useState({ label: "", planCycle: "YEARLY", referenceNo: "", proofImageUrl: "" });
   const [fileInputKey, setFileInputKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [kickingId, setKickingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  // 1-Day Trial State
+  const [trialLabel, setTrialLabel] = useState("");
+  const [startingTrial, setStartingTrial] = useState(false);
+
   // Extra Port Form State
   const [extraPortOrderId, setExtraPortOrderId] = useState<string | null>(null);
   const [extraForm, setExtraForm] = useState({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
   const [extraSubmitting, setExtraSubmitting] = useState(false);
 
-  // Renew Modal State
+  // Renew / Upgrade Modal State
   const [renewOrder, setRenewOrder] = useState<any | null>(null);
-  const [renewForm, setRenewForm] = useState({ planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+  const [renewForm, setRenewForm] = useState({ planCycle: "YEARLY", referenceNo: "", proofImageUrl: "" });
   const [renewFileKey, setRenewFileKey] = useState(0);
   const [renewSubmitting, setRenewSubmitting] = useState(false);
+
+  const hasUsedTrial = Boolean(customer?.trialUsed) || orders.some((o) => o.isTrial || o.planCycle === "TRIAL");
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -71,6 +77,33 @@ export default function RemoteVpnPage() {
     }, 15000);
     return () => clearInterval(interval);
   }, [token]);
+
+  const handleStartTrial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setStartingTrial(true);
+    try {
+      const res = await fetch(`${API_URL}/api/vpn/orders/trial`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ label: trialLabel.trim() || "Trial Router" }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Hindi ma-activate ang free trial.");
+
+      alert(data.message || "1-Day Free Trial activated!");
+      setTrialLabel("");
+      const updatedCust = { ...customer, trialUsed: true };
+      setCustomer(updatedCust);
+      localStorage.setItem("rms_vpn_customer", JSON.stringify(updatedCust));
+      fetchOrders(token);
+    } finally {
+      setStartingTrial(false);
+    }
+  };
 
   const handleKick = async (orderId: string, label: string) => {
     if (!token) return;
@@ -187,7 +220,7 @@ export default function RemoteVpnPage() {
   const openRenewModal = (order: any) => {
     setRenewOrder(order);
     setRenewForm({
-      planCycle: order.planCycle === "YEARLY" ? "YEARLY" : "MONTHLY",
+      planCycle: "YEARLY",
       referenceNo: "",
       proofImageUrl: "",
     });
@@ -214,7 +247,7 @@ export default function RemoteVpnPage() {
       if (!res.ok) return alert(data.error || "Renewal failed.");
       alert(data.message || "Renewal submitted successfully!");
       setRenewOrder(null);
-      setRenewForm({ planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+      setRenewForm({ planCycle: "YEARLY", referenceNo: "", proofImageUrl: "" });
       fetchOrders(token);
     } finally {
       setRenewSubmitting(false);
@@ -238,7 +271,7 @@ export default function RemoteVpnPage() {
     if (!res.ok) return alert(data.error || "Order failed");
 
     alert(data.message);
-    setOrderForm({ label: "", planCycle: "MONTHLY", referenceNo: "", proofImageUrl: "" });
+    setOrderForm({ label: "", planCycle: "YEARLY", referenceNo: "", proofImageUrl: "" });
     setFileInputKey((k) => k + 1);
     fetchOrders(token);
   };
@@ -302,7 +335,7 @@ export default function RemoteVpnPage() {
             </div>
             <h1 className="text-xl font-extrabold text-white">MikroTik Remote VPN</h1>
             <p className="text-xs text-slate-400">
-              SSTP Remote Winbox & API Access • <strong className="text-emerald-400">₱30/mo</strong> o <strong className="text-emerald-400">₱300/yr</strong>
+              <strong className="text-emerald-400">1-Day Free Trial</strong> • <strong className="text-emerald-400">₱30/mo</strong> o <strong className="text-emerald-400">₱200/yr</strong>
             </p>
           </div>
 
@@ -419,13 +452,45 @@ export default function RemoteVpnPage() {
           </div>
         </div>
 
+        {/* 1-DAY FREE TRIAL BANNER */}
+        {!hasUsedTrial && (
+          <form
+            onSubmit={handleStartTrial}
+            className="bg-gradient-to-r from-emerald-950/60 to-slate-900 border border-emerald-500/40 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+          >
+            <div className="space-y-1">
+              <h2 className="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
+                <Sparkles className="w-4 h-4" /> Start Your 1-Day Free Trial
+              </h2>
+              <p className="text-xs text-slate-300">
+                Subukan ang remote Winbox/API access nang libre sa loob ng 24 hours. Kapag nag-upgrade ka sa Yearly (₱200/yr), parehong port at config pa rin ang gagamitin!
+              </p>
+            </div>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <input
+                placeholder="Router Label (e.g. Test hEX)"
+                value={trialLabel}
+                onChange={(e) => setTrialLabel(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs w-full sm:w-48"
+              />
+              <button
+                type="submit"
+                disabled={startingTrial}
+                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs whitespace-nowrap disabled:opacity-50"
+              >
+                {startingTrial ? "Activating..." : "Start Free Trial"}
+              </button>
+            </div>
+          </form>
+        )}
+
         {/* ORDER NEW VPN SLOT */}
         <form onSubmit={handleCreateOrder} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <Plus className="w-4 h-4 text-emerald-400" /> Buy New Remote VPN Slot
           </h2>
           <p className="text-xs text-slate-400">
-            Magpadala ng bayad sa GCash: <strong className="text-emerald-400">0968-385-9759</strong> (₱30/month o ₱300/year), pagkatapos ay ilagay ang Reference Number at i-upload ang screenshot sa ibaba.
+            Magpadala ng bayad sa GCash: <strong className="text-emerald-400">0968-385-9759</strong> (₱30/month o ₱200/year), pagkatapos ay ilagay ang Reference Number at i-upload ang screenshot sa ibaba.
           </p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input
@@ -441,7 +506,7 @@ export default function RemoteVpnPage() {
               className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
             >
               <option value="MONTHLY">Monthly — ₱30</option>
-              <option value="YEARLY">Yearly — ₱300 (Save ₱60)</option>
+              <option value="YEARLY">Yearly — ₱200 (Save ₱160)</option>
             </select>
             <input
               required
@@ -468,17 +533,21 @@ export default function RemoteVpnPage() {
           </button>
         </form>
 
-        {/* LIST OF PURCHASED VPN SLOTS */}
+        {/* LIST OF PURCHASED / TRIAL VPN SLOTS */}
         <div className="space-y-4">
           {orders.length === 0 ? (
             <div className="text-center py-10 bg-slate-900/50 border border-slate-800 rounded-2xl text-xs text-slate-400">
-              Wala ka pang Remote VPN slot. Umorder na sa itaas!
+              Wala ka pang Remote VPN slot. Simulan ang 1-day free trial o umorder na sa itaas!
             </div>
           ) : (
             orders.map((o) => {
               const extraPorts = o.extraPorts || [];
               const nextIsFree = extraPorts.length === 0;
-              const canRenew = o.status === "ACTIVE" || o.status === "EXPIRED";
+              const isLive = o.status === "ACTIVE" || o.status === "TRIAL_ACTIVE";
+              const isExpired = o.status === "EXPIRED" || o.status === "TRIAL_EXPIRED";
+              const canRenew = isLive || isExpired;
+              const isTrial = o.isTrial || o.planCycle === "TRIAL" || o.status.startsWith("TRIAL_");
+
               return (
                 <div key={o.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
@@ -487,26 +556,30 @@ export default function RemoteVpnPage() {
                         <Wifi className="w-4 h-4 text-emerald-400" /> {o.label}
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        {o.planCycle} (₱{o.amount}) • Ref: <span className="font-mono">{o.referenceNo}</span>
+                        {isTrial ? "1-Day Free Trial (₱0)" : `${o.planCycle} (₱${o.amount})`}
+                        {o.referenceNo ? (
+                          <>
+                            {" "}
+                            • Ref: <span className="font-mono">{o.referenceNo}</span>
+                          </>
+                        ) : null}
                       </p>
                       {o.expiresAt && (
                         <p
                           className={`text-[11px] font-semibold mt-0.5 ${
-                            o.daysLeft !== null && o.daysLeft <= 3 ? "text-amber-400" : "text-slate-300"
+                            isExpired || (o.daysLeft !== null && o.daysLeft <= 3)
+                              ? "text-amber-400"
+                              : "text-slate-300"
                           }`}
                         >
                           Expires:{" "}
-                          {new Date(o.expiresAt).toLocaleDateString("en-US", {
+                          {new Date(o.expiresAt).toLocaleString("en-US", {
                             month: "short",
                             day: "numeric",
                             year: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
                           })}
-                          {o.daysLeft !== null && (
-                            <span>
-                              {" "}
-                              ({o.daysLeft <= 0 ? "Expired" : `${o.daysLeft} day${o.daysLeft === 1 ? "" : "s"} left`})
-                            </span>
-                          )}
                         </p>
                       )}
                     </div>
@@ -518,10 +591,10 @@ export default function RemoteVpnPage() {
                           onClick={() => openRenewModal(o)}
                           className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 flex items-center gap-1"
                         >
-                          <RotateCcw className="w-3 h-3" /> Renew
+                          <RotateCcw className="w-3 h-3" /> {isTrial ? "Upgrade to Yearly (₱200)" : "Renew"}
                         </button>
                       )}
-                      {o.status === "ACTIVE" && (
+                      {isLive && (
                         <>
                           <span
                             className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold flex items-center gap-1.5 border ${
@@ -540,7 +613,7 @@ export default function RemoteVpnPage() {
                               : "OFFLINE (Not connected to server)"}
                           </span>
 
-                          {o.isConnected && (
+                          {o.isConnected && o.status === "ACTIVE" && (
                             <button
                               onClick={() => handleKick(o.id, o.label)}
                               disabled={kickingId === o.id}
@@ -554,9 +627,9 @@ export default function RemoteVpnPage() {
                       )}
                       <span
                         className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                          o.status === "ACTIVE"
+                          o.status === "ACTIVE" || o.status === "TRIAL_ACTIVE"
                             ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                            : o.status === "EXPIRED"
+                            : isExpired
                             ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
                             : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
                         }`}
@@ -566,9 +639,11 @@ export default function RemoteVpnPage() {
                     </div>
                   </div>
 
-                  {o.status !== "ACTIVE" ? (
-                    <p className={`text-xs ${o.status === "EXPIRED" ? "text-rose-300" : "text-amber-300"}`}>
-                      {o.status === "EXPIRED"
+                  {!isLive ? (
+                    <p className={`text-xs ${isExpired ? "text-rose-300" : "text-amber-300"}`}>
+                      {o.status === "TRIAL_EXPIRED"
+                        ? "Natapos na ang 1-day trial at pansamantalang naka-disable sa MikroTik. I-click ang Upgrade to Yearly (₱200) para ma-auto-enable ulit gamit ang parehong port at config."
+                        : o.status === "EXPIRED"
                         ? "Nag-expire na ang VPN slot na ito. I-click ang Renew button sa itaas para ma-extend at ma-reactivate."
                         : "Bine-verify pa ng admin ang iyong bayad. Lalabas dito ang SSTP credentials, Winbox port, at SSH port kapag na-activate na."}
                     </p>
@@ -602,135 +677,137 @@ export default function RemoteVpnPage() {
                         </div>
                       </div>
 
-                      {/* EXTRA PORTS / PORT FORWARDING */}
-                      <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-bold text-white flex items-center gap-1.5">
-                            <Network className="w-4 h-4 text-emerald-400" /> Extra Ports (TCP Only)
-                            <span className="text-[10px] font-normal text-slate-400">
-                              - 1st extra port FREE, 2nd+ ₱10 each
-                            </span>
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setExtraPortOrderId(extraPortOrderId === o.id ? null : o.id);
-                              setExtraForm({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1"
-                          >
-                            <Plus className="w-3 h-3" /> {nextIsFree ? "Add Free Extra Port" : "Request Extra Port (₱10)"}
-                          </button>
-                        </div>
+                      {/* EXTRA PORTS / PORT FORWARDING (Paid Active Slots) */}
+                      {o.status === "ACTIVE" && (
+                        <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-bold text-white flex items-center gap-1.5">
+                              <Network className="w-4 h-4 text-emerald-400" /> Extra Ports (TCP Only)
+                              <span className="text-[10px] font-normal text-slate-400">
+                                - 1st extra port FREE, 2nd+ ₱10 each
+                              </span>
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExtraPortOrderId(extraPortOrderId === o.id ? null : o.id);
+                                setExtraForm({ label: "", targetPort: "", referenceNo: "", proofImageUrl: "" });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1"
+                            >
+                              <Plus className="w-3 h-3" /> {nextIsFree ? "Add Free Extra Port" : "Request Extra Port (₱10)"}
+                            </button>
+                          </div>
 
-                        {extraPorts.length > 0 && (
-                          <div className="grid sm:grid-cols-2 gap-2">
-                            {extraPorts.map((ep: any) => (
-                              <div key={ep.id} className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
-                                <div>
-                                  <p className="text-[10px] font-bold text-slate-200 flex items-center gap-1.5">
-                                    {ep.label} (→ TCP {ep.targetPort})
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
-                                        ep.status === "ACTIVE"
-                                          ? "bg-emerald-500/20 text-emerald-300"
-                                          : ep.status === "REJECTED"
-                                          ? "bg-rose-500/20 text-rose-300"
-                                          : "bg-amber-500/20 text-amber-300"
-                                      }`}
-                                    >
-                                      {ep.status}
-                                    </span>
-                                  </p>
-                                  {ep.publicPort ? (
-                                    <p className="font-mono text-emerald-400 font-bold text-[11px]">
-                                      remotemk.swifftnet.site:{ep.publicPort}
+                          {extraPorts.length > 0 && (
+                            <div className="grid sm:grid-cols-2 gap-2">
+                              {extraPorts.map((ep: any) => (
+                                <div key={ep.id} className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                                  <div>
+                                    <p className="text-[10px] font-bold text-slate-200 flex items-center gap-1.5">
+                                      {ep.label} (→ TCP {ep.targetPort})
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                                          ep.status === "ACTIVE"
+                                            ? "bg-emerald-500/20 text-emerald-300"
+                                            : ep.status === "REJECTED"
+                                            ? "bg-rose-500/20 text-rose-300"
+                                            : "bg-amber-500/20 text-amber-300"
+                                        }`}
+                                      >
+                                        {ep.status}
+                                      </span>
                                     </p>
-                                  ) : (
-                                    <p className="text-[10px] text-amber-300">Verifying ₱10 payment...</p>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  {ep.publicPort && (
+                                    {ep.publicPort ? (
+                                      <p className="font-mono text-emerald-400 font-bold text-[11px]">
+                                        remotemk.swifftnet.site:{ep.publicPort}
+                                      </p>
+                                    ) : (
+                                      <p className="text-[10px] text-amber-300">Verifying ₱10 payment...</p>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    {ep.publicPort && (
+                                      <button
+                                        type="button"
+                                        onClick={() => copyText(`ep-${ep.id}`, `remotemk.swifftnet.site:${ep.publicPort}`)}
+                                        className="p-1.5 rounded bg-slate-950 hover:text-emerald-400"
+                                      >
+                                        {copiedKey === `ep-${ep.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
-                                      onClick={() => copyText(`ep-${ep.id}`, `remotemk.swifftnet.site:${ep.publicPort}`)}
-                                      className="p-1.5 rounded bg-slate-950 hover:text-emerald-400"
+                                      onClick={() => handleDeleteExtraPort(ep.id, ep.label)}
+                                      className="p-1.5 rounded bg-slate-950 text-slate-400 hover:text-rose-400"
                                     >
-                                      {copiedKey === `ep-${ep.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                                      <Trash2 className="w-3.5 h-3.5" />
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteExtraPort(ep.id, ep.label)}
-                                    className="p-1.5 rounded bg-slate-950 text-slate-400 hover:text-rose-400"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {extraPortOrderId === o.id && (
-                          <form onSubmit={(e) => handleRequestExtraPort(e, o)} className="p-3 rounded-lg bg-slate-900 border border-slate-700 space-y-3">
-                            <p className="text-[11px] text-slate-300">
-                              {nextIsFree ? (
-                                <strong className="text-emerald-400">FREE 1st Extra Port — auto-provision agad!</strong>
-                              ) : (
-                                <>
-                                  Bayad: <strong className="text-emerald-400">₱10</strong> sa GCash <strong className="text-white">0968-385-9759</strong> (HO***D KI*****Y R.)
-                                </>
-                              )}
-                            </p>
-                            <div className="grid sm:grid-cols-2 gap-2">
-                              <input
-                                required
-                                placeholder="Label (e.g. WebFig, API)"
-                                value={extraForm.label}
-                                onChange={(e) => setExtraForm({ ...extraForm, label: e.target.value })}
-                                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
-                              />
-                              <input
-                                required
-                                type="number"
-                                min={1}
-                                max={65535}
-                                placeholder="Target Port (e.g. 80, 8728)"
-                                value={extraForm.targetPort}
-                                onChange={(e) => setExtraForm({ ...extraForm, targetPort: e.target.value })}
-                                className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
-                              />
-                              {!nextIsFree && (
-                                <>
-                                  <input
-                                    required
-                                    placeholder="GCash Reference No."
-                                    value={extraForm.referenceNo}
-                                    onChange={(e) => setExtraForm({ ...extraForm, referenceNo: e.target.value })}
-                                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
-                                  />
-                                  <input
-                                    required
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={handleExtraProofUpload}
-                                    className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
-                                  />
-                                </>
-                              )}
+                              ))}
                             </div>
-                            <button
-                              type="submit"
-                              disabled={extraSubmitting}
-                              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs disabled:opacity-50"
-                            >
-                              {extraSubmitting ? "Processing..." : nextIsFree ? "Activate Free Port" : "Submit Extra Port (₱10)"}
-                            </button>
-                          </form>
-                        )}
-                      </div>
+                          )}
+
+                          {extraPortOrderId === o.id && (
+                            <form onSubmit={(e) => handleRequestExtraPort(e, o)} className="p-3 rounded-lg bg-slate-900 border border-slate-700 space-y-3">
+                              <p className="text-[11px] text-slate-300">
+                                {nextIsFree ? (
+                                  <strong className="text-emerald-400">FREE 1st Extra Port — auto-provision agad!</strong>
+                                ) : (
+                                  <>
+                                    Bayad: <strong className="text-emerald-400">₱10</strong> sa GCash <strong className="text-white">0968-385-9759</strong> (HO***D KI*****Y R.)
+                                  </>
+                                )}
+                              </p>
+                              <div className="grid sm:grid-cols-2 gap-2">
+                                <input
+                                  required
+                                  placeholder="Label (e.g. WebFig, API)"
+                                  value={extraForm.label}
+                                  onChange={(e) => setExtraForm({ ...extraForm, label: e.target.value })}
+                                  className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
+                                />
+                                <input
+                                  required
+                                  type="number"
+                                  min={1}
+                                  max={65535}
+                                  placeholder="Target Port (e.g. 80, 8728)"
+                                  value={extraForm.targetPort}
+                                  onChange={(e) => setExtraForm({ ...extraForm, targetPort: e.target.value })}
+                                  className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+                                />
+                                {!nextIsFree && (
+                                  <>
+                                    <input
+                                      required
+                                      placeholder="GCash Reference No."
+                                      value={extraForm.referenceNo}
+                                      onChange={(e) => setExtraForm({ ...extraForm, referenceNo: e.target.value })}
+                                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"
+                                    />
+                                    <input
+                                      required
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={handleExtraProofUpload}
+                                      className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-emerald-500/20 file:text-emerald-300"
+                                    />
+                                  </>
+                                )}
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={extraSubmitting}
+                                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs disabled:opacity-50"
+                              >
+                                {extraSubmitting ? "Processing..." : nextIsFree ? "Activate Free Port" : "Submit Extra Port (₱10)"}
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      )}
 
                       {/* SSTP CLIENT INSTRUCTIONS */}
                       <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
@@ -786,16 +863,17 @@ export default function RemoteVpnPage() {
         </div>
       </div>
 
-      {/* RENEW MODAL */}
+      {/* RENEW / UPGRADE MODAL */}
       {renewOrder && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4 text-emerald-400" /> Renew VPN Slot
+                  <RotateCcw className="w-4 h-4 text-emerald-400" />
+                  {renewOrder.isTrial || renewOrder.status.startsWith("TRIAL_") ? "Upgrade Trial Slot" : "Renew VPN Slot"}
                 </h3>
-                <p className="text-[11px] text-slate-400">{renewOrder.label}</p>
+                <p className="text-[11px] text-slate-400">{renewOrder.label} (Same port & config)</p>
               </div>
               <button
                 type="button"
@@ -819,8 +897,8 @@ export default function RemoteVpnPage() {
                   onChange={(e) => setRenewForm({ ...renewForm, planCycle: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs"
                 >
+                  <option value="YEARLY">Yearly — ₱200 (+365 days, Save ₱160)</option>
                   <option value="MONTHLY">Monthly — ₱30 (+30 days)</option>
-                  <option value="YEARLY">Yearly — ₱300 (+365 days, Save ₱60)</option>
                 </select>
               </div>
 

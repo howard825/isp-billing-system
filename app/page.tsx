@@ -12,7 +12,6 @@ import {
   CreditCard,
   Router,
   MapPin,
-  Bell,
   Shield,
   Check,
   ArrowRight,
@@ -20,6 +19,7 @@ import {
   Zap,
   MailCheck,
   Play,
+  Sparkles,
 } from "lucide-react";
 
 export default function LandingPage() {
@@ -40,7 +40,7 @@ export default function LandingPage() {
       <section className="max-w-7xl mx-auto px-4 pt-16 pb-20 text-center">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold mb-6">
           <ShieldCheck className="w-4 h-4" />
-          Billing, Remote VPN, and network operations in one place
+          Billing, Remote VPN (1-Day Free Trial), and network operations in one place
         </div>
         <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight">
           Network Made <span className="text-emerald-400">Simple.</span>
@@ -88,7 +88,7 @@ export default function LandingPage() {
             href="/vpn"
             className="px-5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold inline-flex items-center gap-2"
           >
-            <Shield className="w-4 h-4" /> Remote VPN Portal
+            <Sparkles className="w-4 h-4" /> Remote VPN (1-Day Free Trial)
           </Link>
           <Link
             href="/login"
@@ -146,10 +146,10 @@ export default function LandingPage() {
               icon: Shield,
               title: "MikroTik Remote VPN (SSTP)",
               items: [
-                "Auto-provisioned SSTP secret & NAT rules (Winbox 8291 & SSH 22)",
+                "1-Day Free Trial with instant auto-provisioned credentials",
+                "Dedicated Winbox (8291) & SSH (22) ports",
                 "Live CONNECTED / OFFLINE badges with 15-second auto-check",
-                "1-click Kick / Reconnect & expiration countdown timer",
-                "Ready-to-copy Winbox GUI setup guide & firewall rules",
+                "1-click Kick / Reconnect & ready-to-copy firewall rules",
               ],
             },
             {
@@ -281,11 +281,35 @@ export default function LandingPage() {
               <Shield className="w-6 h-6 text-emerald-400" /> MikroTik Remote VPN Pricing
             </h3>
             <p className="text-slate-400 text-xs mt-1.5">
-              Standalone SSTP Remote Winbox & API/SSH Access — Instant GCash OCR auto-provisioning
+              Start with a 1-Day Free Trial, then upgrade to Yearly (₱200/yr) using the same port & config
             </p>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-5 max-w-4xl mx-auto">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
+            <div className="p-5 rounded-2xl bg-gradient-to-b from-emerald-950/40 to-slate-900/60 border border-emerald-500/40 flex flex-col justify-between">
+              <div>
+                <span className="text-[10px] uppercase tracking-wider font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  1x Per Account
+                </span>
+                <h4 className="text-base font-bold text-white mt-2">1-Day Free Trial</h4>
+                <p className="text-2xl font-extrabold text-emerald-400 mt-2">
+                  ₱0<span className="text-xs font-normal text-slate-400"> /24 hrs</span>
+                </p>
+                <div className="mt-4 space-y-1.5 text-xs text-slate-300 border-t border-slate-800 pt-3">
+                  <p>• Instant auto-provisioned SSTP slot</p>
+                  <p>• Dedicated Winbox & SSH test ports</p>
+                  <p>• Keep same port when you upgrade</p>
+                  <p>• No payment required to start</p>
+                </div>
+              </div>
+              <Link
+                href="/vpn"
+                className="mt-5 w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 hover:text-slate-950 border border-emerald-500/40 text-emerald-300 text-center text-xs font-bold transition"
+              >
+                Start Free Trial
+              </Link>
+            </div>
+
             <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
               <div>
                 <h4 className="text-base font-bold text-white">Remote VPN Monthly</h4>
@@ -310,14 +334,14 @@ export default function LandingPage() {
             <div className="p-5 rounded-2xl bg-slate-900 border border-emerald-500 shadow-lg shadow-emerald-500/10 flex flex-col justify-between">
               <div>
                 <span className="text-[10px] uppercase tracking-wider font-bold px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950">
-                  Best Value • Save ₱60
+                  Best Value • Save ₱160
                 </span>
                 <h4 className="text-base font-bold text-white mt-2">Remote VPN Yearly</h4>
                 <p className="text-2xl font-extrabold text-emerald-400 mt-2">
-                  ₱300<span className="text-xs font-normal text-slate-400"> /yr</span>
+                  ₱200<span className="text-xs font-normal text-slate-400"> /yr</span>
                 </p>
                 <div className="mt-4 space-y-1.5 text-xs text-slate-300 border-t border-slate-800 pt-3">
-                  <p>• 12 months access (2 months FREE)</p>
+                  <p>• Full 12 months access (₱16.67/mo)</p>
                   <p>• Dedicated Winbox (8291) & SSH (22) ports</p>
                   <p>• Live status, 15s auto-check & Kick button</p>
                   <p>• GCash OCR instant auto-provisioning</p>
