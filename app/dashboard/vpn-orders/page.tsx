@@ -186,8 +186,6 @@ export default function AdminVpnOrdersPage() {
               <input name="sshPort" placeholder="SSH/API Port (e.g. 8728)" defaultValue={o.sshPort || ""} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono" />
               <select name="status" defaultValue={o.status} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold">
                 <option value="PENDING">PENDING</option>
-                <option value="TRIAL_ACTIVE">TRIAL_ACTIVE</option>
-                <option value="TRIAL_EXPIRED">TRIAL_EXPIRED</option>
                 <option value="ACTIVE">ACTIVE</option>
                 <option value="EXPIRED">EXPIRED</option>
                 <option value="REJECTED">REJECTED</option>
