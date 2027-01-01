@@ -42,8 +42,14 @@ export default function Navbar() {
     }
   }, [pathname]);
 
-  const isAdmin = userRole === "ADMIN" || userRole === "SUPERADMIN";
-  const isSuperAdmin = userRole === "SUPERADMIN";
+  const isAdmin =
+  userRole === "ADMIN" ||
+  userRole === "FULL_ADMIN" ||
+  userRole === "SUPER_ADMIN" ||
+  userRole === "SUPERADMIN";
+  const isSuperAdmin =
+    userRole === "SUPER_ADMIN" ||
+    userRole === "SUPERADMIN";
 
   return (
     <nav className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-50">
