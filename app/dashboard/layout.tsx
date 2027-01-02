@@ -55,6 +55,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/network", label: "MikroTik & PON", icon: Router },
     { href: "/dashboard/olt", label: "OLT Monitor", icon: Radio },
     { href: "/dashboard/map", label: "Coverage Map", icon: MapPin },
+    { href: "/dashboard/network-telemetry", label: "Network Telemetry", icon: Router },
     { href: "/dashboard/settings", label: "Branches & Plans", icon: Settings },
     { href: "/dashboard/profile", label: "My Profile", icon: UserCircle2 },
     ...(user.role === "SUPER_ADMIN"
