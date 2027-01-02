@@ -102,6 +102,7 @@ interface GeoCountry {
 
 interface GeoConnection {
   id?: string;
+  routerId?: string;
   srcIp: string;
   dstIp: string;
   countryCode: string;
@@ -154,7 +155,6 @@ function timeAgo(iso?: string | null): string {
   return `${Math.floor(diffSec / 3600)}h ago`;
 }
 
-// Dual-axis styled line chart mirroring "DHCP & DNS Activity"
 function ActivityChart({ buckets }: { buckets: TelemetryBucket[] }) {
   const width = 620;
   const height = 190;
@@ -249,7 +249,6 @@ function ActivityChart({ buckets }: { buckets: TelemetryBucket[] }) {
           <path d={dhcpPath} fill="none" stroke="#34d399" strokeWidth="2.2" />
         )}
 
-        {/* Right-side live pill callouts */}
         <g transform={`translate(${width - padR - 46}, ${padT + 2})`}>
           <rect
             width="44"
@@ -328,13 +327,11 @@ function ActivityChart({ buckets }: { buckets: TelemetryBucket[] }) {
   );
 }
 
-// Compact SVG stylized world map with connection arcs for "Where Your Network Connects"
 function WorldConnectionMap({ countries }: { countries: GeoCountry[] }) {
   const activeCount = countries.filter((c) => c.countryCode !== 'LAN').length;
   return (
     <div className="relative rounded-lg bg-[#071020] border border-slate-800/80 overflow-hidden h-44 flex items-center justify-center">
       <svg viewBox="0 0 600 220" className="w-full h-full opacity-90">
-        {/* Stylized continents */}
         <path
           d="M55,55 Q95,40 135,58 L150,82 Q130,96 112,92 L95,112 L75,92 Z"
           fill="#163252"
@@ -360,7 +357,6 @@ function WorldConnectionMap({ countries }: { countries: GeoCountry[] }) {
           fill="#163252"
         />
 
-        {/* Origin node (PH) + animated arcs */}
         <circle cx="475" cy="112" r="4" fill="#34d399" />
         <path
           d="M475,112 Q380,40 295,62"
@@ -411,14 +407,13 @@ export default function NetworkTelemetryDashboard() {
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('CONNECTING');
   const [lastPushAt, setLastPushAt] = useState<string | null>(null);
 
-  // Phase 4: GeoIP & DNS Filtering State
   const [hideTunnels, setHideTunnels] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState('');
+  const [selectedRouterId, setSelectedRouterId] = useState('');
   const [countries, setCountries] = useState<GeoCountry[]>([]);
   const [connections, setConnections] = useState<GeoConnection[]>([]);
   const [topDomains, setTopDomains] = useState<DnsDomainRow[]>([]);
 
-  // Ctrl + K Search State
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResults>({
@@ -460,6 +455,7 @@ export default function NetworkTelemetryDashboard() {
       const params = new URLSearchParams();
       if (hideTunnels) params.set('hideTunnels', 'true');
       if (selectedCountry) params.set('country', selectedCountry);
+      if (selectedRouterId) params.set('routerId', selectedRouterId);
       const res = await fetch(
         `${API_BASE}/api/telemetry/geo-dns?${params.toString()}`,
         { headers: { Authorization: `Bearer ${token}` } }
@@ -472,13 +468,12 @@ export default function NetworkTelemetryDashboard() {
     } catch {
       // Ignore transient Geo/DNS fetch errors
     }
-  }, [token, hideTunnels, selectedCountry]);
+  }, [token, hideTunnels, selectedCountry, selectedRouterId]);
 
   useEffect(() => {
     void fetchGeoDns();
   }, [fetchGeoDns]);
 
-  // Live SSE Stream
   useEffect(() => {
     if (!token) return;
     let es: EventSource | null = null;
@@ -577,6 +572,7 @@ export default function NetworkTelemetryDashboard() {
               const mapped: GeoConnection[] = payload.connections.map(
                 (c: GeoConnection, i: number) => ({
                   ...c,
+                  routerId: c.routerId || payload.routerId,
                   id:
                     c.id ||
                     `${payload.routerId || 'r'}-${c.srcIp}-${c.dstIp}-${c.protocol}-${c.port ?? 0}-${i}`,
@@ -718,9 +714,11 @@ export default function NetworkTelemetryDashboard() {
     return connections.filter((c) => {
       if (hideTunnels && c.isTunnel) return false;
       if (selectedCountry && c.countryCode !== selectedCountry) return false;
+      const rId = c.router?.id || c.routerId || '';
+      if (selectedRouterId && rId !== selectedRouterId) return false;
       return true;
     });
-  }, [connections, hideTunnels, selectedCountry]);
+  }, [connections, hideTunnels, selectedCountry, selectedRouterId]);
 
   const filteredLeases = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -734,30 +732,8 @@ export default function NetworkTelemetryDashboard() {
   }, [leases, query]);
 
   return (
-    <div className="min-h-screen bg-[#060d1b] text-slate-100 flex">
-      {/* Left Icon Rail Sidebar (mirrors reference) */}
-      <aside className="hidden md:flex w-14 flex-col items-center py-4 gap-3 bg-[#091224] border-r border-slate-800/80 shrink-0">
-        <div className="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 font-bold text-sm">
-          RN
-        </div>
-        {['🏠', '🗂', '🛡', '🌐', '📊', '👥', '⚙'].map((icon, i) => (
-          <button
-            key={i}
-            type="button"
-            className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm transition ${
-              i === 0
-                ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
-                : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-200'
-            }`}
-          >
-            {icon}
-          </button>
-        ))}
-      </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 p-3 md:p-5 space-y-4">
-        {/* Top Bar */}
+    <div className="min-h-screen bg-[#060d1b] text-slate-100">
+      <div className="w-full p-3 md:p-5 space-y-4">
         <header className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-800/80">
           <div>
             <h1 className="text-lg md:text-xl font-bold tracking-tight text-slate-100">
@@ -802,7 +778,6 @@ export default function NetworkTelemetryDashboard() {
           </div>
         </header>
 
-        {/* 6-Card Top KPI Strip */}
         <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
           <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
             <div className="text-[11px] text-slate-400">Active DHCP Leases</div>
@@ -867,7 +842,6 @@ export default function NetworkTelemetryDashboard() {
           </div>
         </section>
 
-        {/* Middle Row: Activity Chart + Where Your Network Connects */}
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
           <div className="xl:col-span-5">
             <ActivityChart buckets={buckets} />
@@ -890,11 +864,12 @@ export default function NetworkTelemetryDashboard() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-              <div className="lg:col-span-6">
+              <div className="lg:col-span-7">
                 <WorldConnectionMap countries={countries} />
               </div>
 
-              <div className="lg:col-span-6 space-y-2.5">
+              <div className="lg:col-span-5 space-y-2.5">
+                <div className="text-[11px] text-slate-400">Countries</div>
                 <div className="flex flex-wrap gap-1.5">
                   {countries.map((c) => {
                     const active = selectedCountry === c.countryCode;
@@ -925,70 +900,125 @@ export default function NetworkTelemetryDashboard() {
                     </button>
                   )}
                 </div>
-
-                {/* FULL Firewall Connections Table (No Slice Limit) */}
-                <div className="max-h-48 overflow-auto border border-slate-800/80 rounded-lg">
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="sticky top-0 bg-[#091224] text-slate-400 border-b border-slate-800">
-                      <tr>
-                        <th className="py-1.5 px-2">When</th>
-                        <th className="py-1.5 px-2">Source</th>
-                        <th className="py-1.5 px-2">To</th>
-                        <th className="py-1.5 px-2">Country</th>
-                        <th className="py-1.5 px-2">For</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/50">
-                      {filteredConnections.map((c, idx) => (
-                        <tr key={c.id || `${c.srcIp}-${c.dstIp}-${idx}`}>
-                          <td className="py-1.5 px-2 text-slate-500 whitespace-nowrap">
-                            {timeAgo(c.lastSeenAt)}
-                          </td>
-                          <td className="py-1.5 px-2 font-mono text-slate-300 whitespace-nowrap">
-                            {c.srcIp || '—'}
-                          </td>
-                          <td className="py-1.5 px-2 font-mono text-sky-300 whitespace-nowrap">
-                            {c.dstIp}
-                            {c.port ? `:${c.port}` : ''}
-                          </td>
-                          <td className="py-1.5 px-2 text-slate-200 whitespace-nowrap">
-                            {c.countryCode}
-                          </td>
-                          <td className="py-1.5 px-2 text-slate-300 whitespace-nowrap">
-                            {c.serviceLabel || c.protocol.toUpperCase()}
-                            {c.tcpState ? ` (${c.tcpState})` : ''}
-                            {c.isTunnel && (
-                              <span className="ml-1 px-1 rounded bg-indigo-500/20 text-indigo-300 text-[9px]">
-                                VPN
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                      {filteredConnections.length === 0 && (
-                        <tr>
-                          <td
-                            colSpan={5}
-                            className="py-4 text-center text-slate-500"
-                          >
-                            Walang firewall connections pa.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="text-[10px] text-slate-500 text-right">
-                  Showing all {filteredConnections.length} firewall connections
-                </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Bottom-Middle Row: DNS Analytics + DHCP Lease Details + Subnet Utilization */}
+        {/* Dedicated Firewall Connections Card */}
+        <section className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">
+                Firewall Connections
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Showing {filteredConnections.length} of {connections.length} tracked connections
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={selectedRouterId}
+                onChange={(e) => setSelectedRouterId(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-[#071020] border border-slate-700 text-slate-200 text-xs"
+              >
+                <option value="">All routers</option>
+                {routers.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+
+              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#071020] border border-slate-700 text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hideTunnels}
+                  onChange={(e) => setHideTunnels(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-800"
+                />
+                Hide VPN/Tunnels
+              </label>
+
+              {(selectedCountry || selectedRouterId || hideTunnels) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCountry('');
+                    setSelectedRouterId('');
+                    setHideTunnels(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-amber-300 hover:bg-slate-700"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-auto border border-slate-800/80 rounded-lg">
+            <table className="w-full text-left text-[11px]">
+              <thead className="sticky top-0 bg-[#091224] text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2 px-3">When</th>
+                  <th className="py-2 px-3">Router</th>
+                  <th className="py-2 px-3">Source</th>
+                  <th className="py-2 px-3">Destination</th>
+                  <th className="py-2 px-3">Country</th>
+                  <th className="py-2 px-3">Service / State</th>
+                  <th className="py-2 px-3 text-right">Hits</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/50">
+                {filteredConnections.map((c, idx) => (
+                  <tr key={c.id || `${c.srcIp}-${c.dstIp}-${idx}`}>
+                    <td className="py-1.5 px-3 text-slate-500 whitespace-nowrap">
+                      {timeAgo(c.lastSeenAt)}
+                    </td>
+                    <td className="py-1.5 px-3 text-slate-300 whitespace-nowrap">
+                      {c.router?.name || c.routerId || '—'}
+                    </td>
+                    <td className="py-1.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+                      {c.srcIp || '—'}
+                    </td>
+                    <td className="py-1.5 px-3 font-mono text-sky-300 whitespace-nowrap">
+                      {c.dstIp}
+                      {c.port ? `:${c.port}` : ''}
+                    </td>
+                    <td className="py-1.5 px-3 text-slate-200 whitespace-nowrap">
+                      {c.countryCode}
+                    </td>
+                    <td className="py-1.5 px-3 text-slate-300 whitespace-nowrap">
+                      {c.serviceLabel || c.protocol.toUpperCase()}
+                      {c.tcpState ? ` (${c.tcpState})` : ''}
+                      {c.isTunnel && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[9px]">
+                          VPN
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1.5 px-3 text-right font-mono text-emerald-400 whitespace-nowrap">
+                      {c.hitCount ?? 1}
+                    </td>
+                  </tr>
+                ))}
+                {filteredConnections.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="py-6 text-center text-slate-500"
+                    >
+                      Walang firewall connections na tumugma sa filter.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          {/* DNS Analytics */}
           <div className="xl:col-span-5 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-100">
@@ -1028,7 +1058,6 @@ export default function NetworkTelemetryDashboard() {
             </div>
           </div>
 
-          {/* DHCP Lease Details */}
           <div className="xl:col-span-4 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-semibold text-slate-100">
@@ -1082,7 +1111,6 @@ export default function NetworkTelemetryDashboard() {
             </div>
           </div>
 
-          {/* Subnet Utilization */}
           <div className="xl:col-span-3 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-2.5">
             <h3 className="text-sm font-semibold text-slate-100">
               Subnet Utilization
@@ -1111,7 +1139,6 @@ export default function NetworkTelemetryDashboard() {
           </div>
         </section>
 
-        {/* Bottom Row: Security + Service Health */}
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
           <div className="xl:col-span-7 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-2.5">
             <h3 className="text-sm font-semibold text-slate-100">
@@ -1179,7 +1206,6 @@ export default function NetworkTelemetryDashboard() {
         </section>
       </div>
 
-      {/* Ctrl + K Search Modal */}
       {searchOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-20 p-4"
