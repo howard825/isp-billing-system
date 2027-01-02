@@ -89,6 +89,34 @@ interface SearchResults {
   subscribers: SubscriberSearchItem[];
 }
 
+interface GeoCountry {
+  countryCode: string;
+  countryName: string;
+  count: number;
+}
+
+interface GeoConnection {
+  id: string;
+  srcIp: string;
+  dstIp: string;
+  countryCode: string;
+  countryName: string;
+  protocol: string;
+  port: number | null;
+  serviceLabel?: string | null;
+  isTunnel: boolean;
+  hitCount: number;
+  lastSeenAt: string;
+  router?: { id: string; name: string };
+}
+
+interface DnsDomainRow {
+  id: string;
+  domain: string;
+  queryCount: number;
+  blockedCount: number;
+}
+
 type StreamStatus = 'CONNECTING' | 'LIVE' | 'RECONNECTING';
 
 function getAuthToken(): string {
@@ -199,6 +227,13 @@ export default function NetworkTelemetryDashboard() {
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('CONNECTING');
   const [lastPushAt, setLastPushAt] = useState<string | null>(null);
 
+  // Phase 4: GeoIP & DNS Filtering State
+  const [hideTunnels, setHideTunnels] = useState(false);
+  const [selectedCountry, setSelectedCountry] = useState('');
+  const [countries, setCountries] = useState<GeoCountry[]>([]);
+  const [connections, setConnections] = useState<GeoConnection[]>([]);
+  const [topDomains, setTopDomains] = useState<DnsDomainRow[]>([]);
+
   // Ctrl + K Search State
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -234,8 +269,33 @@ export default function NetworkTelemetryDashboard() {
   }, [token]);
 
   useEffect(() => {
-    fetchOverview();
+    void fetchOverview();
   }, [fetchOverview]);
+
+  // Phase 4: GeoIP + DNS Fetch
+  const fetchGeoDns = useCallback(async () => {
+    if (!token) return;
+    try {
+      const params = new URLSearchParams();
+      if (hideTunnels) params.set('hideTunnels', 'true');
+      if (selectedCountry) params.set('country', selectedCountry);
+      const res = await fetch(
+        `${API_BASE}/api/telemetry/geo-dns?${params.toString()}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setCountries(data.countries || []);
+      setConnections(data.connections || []);
+      setTopDomains(data.topDomains || []);
+    } catch {
+      // Ignore transient Geo/DNS fetch errors
+    }
+  }, [token, hideTunnels, selectedCountry]);
+
+  useEffect(() => {
+    void fetchGeoDns();
+  }, [fetchGeoDns]);
 
   // 2. Live SSE Stream (Auto-reconnect, walang manual refresh)
   useEffect(() => {
@@ -294,6 +354,9 @@ export default function NetworkTelemetryDashboard() {
           } else if (payload.type === 'security_alert' && payload.event) {
             const ev = payload.event as NetworkSecurityEvent;
             setSecurityEvents((prev) => [ev, ...prev].slice(0, 25));
+            void fetchGeoDns();
+          } else if (payload.type === 'geo_update') {
+            void fetchGeoDns();
           }
         } catch {
           // Ignore malformed SSE frame
@@ -316,7 +379,7 @@ export default function NetworkTelemetryDashboard() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.close();
     };
-  }, [token, fetchOverview]);
+  }, [token, fetchOverview, fetchGeoDns]);
 
   // 3. Ctrl + K Shortcut
   useEffect(() => {
@@ -549,6 +612,147 @@ export default function NetworkTelemetryDashboard() {
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {s.routerName} • {s.ranges}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Phase 4: GeoIP Connections + DNS Top Domains */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">
+                Where Your Network Connects
+              </h3>
+              <p className="text-xs text-slate-400">
+                GeoIP-cached outbound connections • Click country to filter
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hideTunnels}
+                  onChange={(e) => setHideTunnels(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-800"
+                />
+                Hide VPN/Tunnels
+              </label>
+              {selectedCountry && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCountry('')}
+                  className="px-2 py-1 rounded bg-slate-800 text-emerald-300 hover:bg-slate-700"
+                >
+                  {selectedCountry} ✕
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {countries.map((c) => {
+              const active = selectedCountry === c.countryCode;
+              return (
+                <button
+                  key={c.countryCode}
+                  type="button"
+                  onClick={() =>
+                    setSelectedCountry(active ? '' : c.countryCode)
+                  }
+                  className={`px-2.5 py-1 rounded-md text-xs border transition ${
+                    active
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  {c.countryName} ({c.countryCode}) • {c.count}
+                </button>
+              );
+            })}
+            {countries.length === 0 && (
+              <span className="text-xs text-slate-500">
+                Wala pang GeoIP connections sa 24h window.
+              </span>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2 pr-3">Destination</th>
+                  <th className="py-2 pr-3">Country</th>
+                  <th className="py-2 pr-3">Service</th>
+                  <th className="py-2 pr-3">Router</th>
+                  <th className="py-2">Hits</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {connections.slice(0, 12).map((c) => (
+                  <tr key={c.id}>
+                    <td className="py-2 pr-3 font-mono text-sky-300">
+                      {c.dstIp}
+                      {c.port ? `:${c.port}` : ''}
+                    </td>
+                    <td className="py-2 pr-3 text-slate-200">
+                      {c.countryName} ({c.countryCode})
+                    </td>
+                    <td className="py-2 pr-3 text-slate-300">
+                      {c.serviceLabel || c.protocol.toUpperCase()}
+                      {c.isTunnel && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px]">
+                          VPN
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-slate-400">
+                      {c.router?.name || '—'}
+                    </td>
+                    <td className="py-2 text-slate-300">{c.hitCount}</td>
+                  </tr>
+                ))}
+                {connections.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-4 text-center text-slate-500">
+                      Walang outbound connection records.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <h3 className="text-sm font-semibold text-slate-100">
+            Top Queried Domains (DNS)
+          </h3>
+          {topDomains.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              Walang DNS domain records pa. I-set ang ADGUARD_URL para ma-populate.
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
+              {topDomains.slice(0, 15).map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2"
+                >
+                  <span className="font-mono text-slate-200 truncate">
+                    {d.domain}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-emerald-400">{d.queryCount}</span>
+                    {d.blockedCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[10px]">
+                        -{d.blockedCount}
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
