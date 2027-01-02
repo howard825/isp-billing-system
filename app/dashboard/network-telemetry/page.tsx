@@ -36,6 +36,11 @@ interface TelemetrySnapshot {
     uptime?: string | null;
     freeMemory?: string | null;
     boardName?: string | null;
+    avgLatencyMs?: number;
+    dhcpActiveCount?: number;
+    pppActiveCount?: number;
+    uniqueDomains?: number;
+    topDomains?: Array<{ domain: string; hits: number }>;
   } | null;
   updatedAt?: string;
   router?: RouterInfo;
@@ -96,7 +101,7 @@ interface GeoCountry {
 }
 
 interface GeoConnection {
-  id: string;
+  id?: string;
   srcIp: string;
   dstIp: string;
   countryCode: string;
@@ -104,8 +109,9 @@ interface GeoConnection {
   protocol: string;
   port: number | null;
   serviceLabel?: string | null;
+  tcpState?: string | null;
   isTunnel: boolean;
-  hitCount: number;
+  hitCount?: number;
   lastSeenAt: string;
   router?: { id: string; name: string };
 }
@@ -133,18 +139,41 @@ function formatTimeShort(isoOrDate?: string | Date | null): string {
   if (!isoOrDate) return '—';
   const d = new Date(isoOrDate);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 }
 
-function ActivityChart24h({ buckets }: { buckets: TelemetryBucket[] }) {
-  const width = 640;
-  const height = 180;
-  const pad = 24;
+function timeAgo(iso?: string | null): string {
+  if (!iso) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  return `${Math.floor(diffSec / 3600)}h ago`;
+}
 
-  const { dnsPath, dhcpPath, maxVal } = useMemo(() => {
+// Dual-axis styled line chart mirroring "DHCP & DNS Activity"
+function ActivityChart({ buckets }: { buckets: TelemetryBucket[] }) {
+  const width = 620;
+  const height = 190;
+  const padL = 34;
+  const padR = 34;
+  const padT = 18;
+  const padB = 26;
+
+  const { dnsPath, dhcpPath, maxVal, lastDns, lastDhcp, labels } = useMemo(() => {
     const slice = (buckets || []).slice(-48);
     if (slice.length === 0) {
-      return { dnsPath: '', dhcpPath: '', maxVal: 10 };
+      return {
+        dnsPath: '',
+        dhcpPath: '',
+        maxVal: 10,
+        lastDns: 0,
+        lastDhcp: 0,
+        labels: [] as string[],
+      };
     }
 
     const maxD = Math.max(
@@ -158,62 +187,217 @@ function ActivityChart24h({ buckets }: { buckets: TelemetryBucket[] }) {
       slice
         .map((b, idx) => {
           const x =
-            pad + (idx / Math.max(1, slice.length - 1)) * (width - pad * 2);
+            padL + (idx / Math.max(1, slice.length - 1)) * (width - padL - padR);
           const val = Number(b[key] || 0);
-          const y = height - pad - (val / maxD) * (height - pad * 2);
+          const y = height - padB - (val / maxD) * (height - padT - padB);
           return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
         })
         .join(' ');
+
+    const last = slice[slice.length - 1];
+    const lbls = [
+      formatTimeShort(slice[0]?.bucketStart),
+      formatTimeShort(slice[Math.floor(slice.length / 2)]?.bucketStart),
+      formatTimeShort(last?.bucketStart),
+    ];
 
     return {
       dnsPath: toPoints('dnsQueryCount'),
       dhcpPath: toPoints('dhcpReqCount'),
       maxVal: maxD,
+      lastDns: Number(last?.dnsQueryCount || 0),
+      lastDhcp: Number(last?.dhcpReqCount || 0),
+      labels: lbls,
     };
   }, [buckets]);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div>
+    <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 flex flex-col justify-between">
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <span className="text-sky-400 text-sm">⚡</span>
           <h3 className="text-sm font-semibold text-slate-100">
-            DHCP &amp; DNS Activity (24h Buckets)
+            DHCP &amp; DNS Activity
           </h3>
-          <p className="text-xs text-slate-400">
-            Live via SSE • Max bucket: {maxVal}
-          </p>
         </div>
-        <div className="flex items-center gap-4 text-xs">
-          <span className="flex items-center gap-1.5 text-emerald-400">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-            DNS Cache/Queries
-          </span>
-          <span className="flex items-center gap-1.5 text-sky-400">
-            <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
-            DHCP Leases
-          </span>
-        </div>
+        <span className="px-2 py-0.5 text-[11px] rounded bg-slate-900 border border-slate-700 text-slate-300">
+          Live 1s / SSE • Max {maxVal}
+        </span>
       </div>
 
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-44 overflow-visible"
-      >
-        <line
-          x1={pad}
-          y1={height - pad}
-          x2={width - pad}
-          y2={height - pad}
-          stroke="#1e293b"
-          strokeWidth="1"
-        />
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-44">
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+          const y = height - padB - t * (height - padT - padB);
+          return (
+            <line
+              key={t}
+              x1={padL}
+              y1={y}
+              x2={width - padR}
+              y2={y}
+              stroke="#1e293b"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
+          );
+        })}
+
         {dnsPath && (
-          <path d={dnsPath} fill="none" stroke="#34d399" strokeWidth="2.2" />
+          <path d={dnsPath} fill="none" stroke="#38bdf8" strokeWidth="2.2" />
         )}
         {dhcpPath && (
-          <path d={dhcpPath} fill="none" stroke="#38bdf8" strokeWidth="2.2" />
+          <path d={dhcpPath} fill="none" stroke="#34d399" strokeWidth="2.2" />
+        )}
+
+        {/* Right-side live pill callouts */}
+        <g transform={`translate(${width - padR - 46}, ${padT + 2})`}>
+          <rect
+            width="44"
+            height="18"
+            rx="4"
+            fill="#0284c7"
+            fillOpacity="0.25"
+            stroke="#38bdf8"
+            strokeWidth="0.8"
+          />
+          <text
+            x="22"
+            y="12"
+            textAnchor="middle"
+            className="fill-sky-300 text-[10px] font-semibold"
+          >
+            {lastDns}
+          </text>
+        </g>
+        <g transform={`translate(${width - padR - 46}, ${padT + 24})`}>
+          <rect
+            width="44"
+            height="18"
+            rx="4"
+            fill="#059669"
+            fillOpacity="0.25"
+            stroke="#34d399"
+            strokeWidth="0.8"
+          />
+          <text
+            x="22"
+            y="12"
+            textAnchor="middle"
+            className="fill-emerald-300 text-[10px] font-semibold"
+          >
+            {lastDhcp}
+          </text>
+        </g>
+
+        {labels.length === 3 && (
+          <>
+            <text x={padL} y={height - 6} className="fill-slate-500 text-[10px]">
+              {labels[0]}
+            </text>
+            <text
+              x={width / 2}
+              y={height - 6}
+              textAnchor="middle"
+              className="fill-slate-500 text-[10px]"
+            >
+              {labels[1]}
+            </text>
+            <text
+              x={width - padR}
+              y={height - 6}
+              textAnchor="end"
+              className="fill-slate-500 text-[10px]"
+            >
+              {labels[2]}
+            </text>
+          </>
         )}
       </svg>
+
+      <div className="flex items-center justify-center gap-5 text-[11px] pt-1">
+        <span className="flex items-center gap-1.5 text-slate-300">
+          <span className="w-2.5 h-2.5 rounded-full border-2 border-sky-400" />
+          DNS cache / queries
+        </span>
+        <span className="flex items-center gap-1.5 text-slate-300">
+          <span className="w-2.5 h-2.5 rounded-full border-2 border-emerald-400" />
+          DHCP / PPP active
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// Compact SVG stylized world map with connection arcs for "Where Your Network Connects"
+function WorldConnectionMap({ countries }: { countries: GeoCountry[] }) {
+  const activeCount = countries.filter((c) => c.countryCode !== 'LAN').length;
+  return (
+    <div className="relative rounded-lg bg-[#071020] border border-slate-800/80 overflow-hidden h-44 flex items-center justify-center">
+      <svg viewBox="0 0 600 220" className="w-full h-full opacity-90">
+        {/* Stylized continents */}
+        <path
+          d="M55,55 Q95,40 135,58 L150,82 Q130,96 112,92 L95,112 L75,92 Z"
+          fill="#163252"
+        />
+        <path
+          d="M128,125 Q155,120 172,148 L160,185 Q142,205 130,175 Z"
+          fill="#163252"
+        />
+        <path
+          d="M270,48 Q315,38 350,52 L348,80 L300,82 L272,70 Z"
+          fill="#163252"
+        />
+        <path
+          d="M275,90 Q320,86 335,122 L318,175 Q292,185 280,145 Z"
+          fill="#163252"
+        />
+        <path
+          d="M352,50 Q445,35 510,70 L495,115 Q435,128 380,105 Z"
+          fill="#163252"
+        />
+        <path
+          d="M465,142 Q510,138 525,168 L495,182 Q468,174 465,142 Z"
+          fill="#163252"
+        />
+
+        {/* Origin node (PH) + animated arcs */}
+        <circle cx="475" cy="112" r="4" fill="#34d399" />
+        <path
+          d="M475,112 Q380,40 295,62"
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth="1.4"
+          strokeOpacity="0.85"
+        />
+        <path
+          d="M475,112 Q320,10 110,70"
+          fill="none"
+          stroke="#34d399"
+          strokeWidth="1.4"
+          strokeOpacity="0.8"
+        />
+        <path
+          d="M475,112 Q440,125 430,118"
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth="1.4"
+          strokeOpacity="0.9"
+        />
+        <path
+          d="M475,112 Q350,150 150,155"
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth="1"
+          strokeOpacity="0.5"
+          strokeDasharray="3 3"
+        />
+        <circle cx="295" cy="62" r="3" fill="#38bdf8" />
+        <circle cx="110" cy="70" r="3" fill="#38bdf8" />
+        <circle cx="430" cy="118" r="2.8" fill="#34d399" />
+      </svg>
+      <div className="absolute bottom-2 left-3 text-[10px] text-slate-400">
+        Live GeoIP view • {activeCount} external countries detected
+      </div>
     </div>
   );
 }
@@ -242,14 +426,12 @@ export default function NetworkTelemetryDashboard() {
     subscribers: [],
   });
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-
   const [token, setToken] = useState('');
 
   useEffect(() => {
     setToken(getAuthToken());
   }, []);
 
-  // 1. Initial DB Hydration
   const fetchOverview = useCallback(async () => {
     if (!token) return;
     try {
@@ -272,7 +454,6 @@ export default function NetworkTelemetryDashboard() {
     void fetchOverview();
   }, [fetchOverview]);
 
-  // Phase 4: GeoIP + DNS Fetch
   const fetchGeoDns = useCallback(async () => {
     if (!token) return;
     try {
@@ -297,7 +478,7 @@ export default function NetworkTelemetryDashboard() {
     void fetchGeoDns();
   }, [fetchGeoDns]);
 
-  // 2. Live SSE Stream (Auto-reconnect, walang manual refresh)
+  // Live SSE Stream
   useEffect(() => {
     if (!token) return;
     let es: EventSource | null = null;
@@ -311,9 +492,7 @@ export default function NetworkTelemetryDashboard() {
         `${API_BASE}/api/telemetry/stream?token=${encodeURIComponent(token)}`
       );
 
-      es.onopen = () => {
-        setStreamStatus('LIVE');
-      };
+      es.onopen = () => setStreamStatus('LIVE');
 
       es.onmessage = (event: MessageEvent<string>) => {
         try {
@@ -341,8 +520,21 @@ export default function NetworkTelemetryDashboard() {
                 r.id === snap.routerId ? { ...r, isOnline: true } : r
               )
             );
-
-            void fetchOverview();
+          } else if (payload.type === 'tick' && payload.point) {
+            const pt = payload.point;
+            setBuckets((prev) => [
+              ...prev.slice(-95),
+              {
+                id: `tick-${pt.routerId}-${pt.ts}`,
+                routerId: pt.routerId,
+                granularity: '1S',
+                bucketStart: pt.ts,
+                dhcpReqCount: Number(pt.dhcpReqCount || 0),
+                dnsQueryCount: Number(pt.dnsQueryCount || 0),
+                blockedCount: 0,
+                avgLatencyMs: 0,
+              },
+            ]);
           } else if (payload.type === 'service_health') {
             setRouters((prev) =>
               prev.map((r) =>
@@ -355,7 +547,48 @@ export default function NetworkTelemetryDashboard() {
             const ev = payload.event as NetworkSecurityEvent;
             setSecurityEvents((prev) => [ev, ...prev].slice(0, 25));
             void fetchGeoDns();
+          } else if (
+            payload.type === 'dns_update' &&
+            Array.isArray(payload.topDomains)
+          ) {
+            setTopDomains(
+              payload.topDomains.map(
+                (
+                  d: {
+                    domain: string;
+                    hits?: number;
+                    queryCount?: number;
+                    blockedCount?: number;
+                  },
+                  i: number
+                ) => ({
+                  id: `dns-${payload.routerId || 'r'}-${d.domain}-${i}`,
+                  domain: d.domain,
+                  queryCount: Number(d.queryCount ?? d.hits ?? 0),
+                  blockedCount: Number(d.blockedCount ?? 0),
+                })
+              )
+            );
           } else if (payload.type === 'geo_update') {
+            if (
+              Array.isArray(payload.connections) &&
+              payload.connections.length > 0
+            ) {
+              const mapped: GeoConnection[] = payload.connections.map(
+                (c: GeoConnection, i: number) => ({
+                  ...c,
+                  id:
+                    c.id ||
+                    `${payload.routerId || 'r'}-${c.srcIp}-${c.dstIp}-${c.protocol}-${c.port ?? 0}-${i}`,
+                  hitCount: c.hitCount ?? 1,
+                  router: c.router || {
+                    id: payload.routerId,
+                    name: payload.routerName,
+                  },
+                })
+              );
+              setConnections(mapped);
+            }
             void fetchGeoDns();
           }
         } catch {
@@ -379,9 +612,8 @@ export default function NetworkTelemetryDashboard() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.close();
     };
-  }, [token, fetchOverview, fetchGeoDns]);
+  }, [token, fetchGeoDns]);
 
-  // 3. Ctrl + K Shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -402,7 +634,6 @@ export default function NetworkTelemetryDashboard() {
     }
   }, [searchOpen]);
 
-  // Debounced API Search
   useEffect(() => {
     if (!searchOpen || !token) return;
     const t = setTimeout(async () => {
@@ -424,9 +655,9 @@ export default function NetworkTelemetryDashboard() {
     return () => clearTimeout(t);
   }, [query, searchOpen, token]);
 
-  // Aggregated KPIs
   const kpis = useMemo(() => {
     const dhcpSnaps = snapshots.filter((s) => s.sourceType === 'MIKROTIK_DHCP');
+    const dnsSnaps = snapshots.filter((s) => s.sourceType === 'MIKROTIK_DNS');
     const activeLeases = dhcpSnaps.reduce(
       (sum, s) => sum + Number(s.activeLeases || 0),
       0
@@ -439,23 +670,29 @@ export default function NetworkTelemetryDashboard() {
       poolTotal > 0
         ? Math.min(100, Number(((activeLeases / poolTotal) * 100).toFixed(1)))
         : 0;
-    const dnsQpm = dhcpSnaps.reduce((sum, s) => sum + Number(s.dnsQpm || 0), 0);
+    const dnsQpm =
+      dnsSnaps.reduce((sum, s) => sum + Number(s.dnsQpm || 0), 0) ||
+      dhcpSnaps.reduce((sum, s) => sum + Number(s.dnsQpm || 0), 0);
     const blocked24h = snapshots.reduce(
       (sum, s) => sum + Number(s.blocked24h || 0),
       0
     );
     const routersUp = routers.filter((r) => r.isOnline).length;
+    const routersDown = Math.max(0, routers.length - routersUp);
+    const latestBucket = buckets[buckets.length - 1];
 
     return {
       activeLeases,
       poolTotal,
       leaseUtilPct,
+      dhcpReqRate: Number(latestBucket?.dhcpReqCount || activeLeases),
       dnsQpm,
       blocked24h,
       routersUp,
+      routersDown,
       routersTotal: routers.length,
     };
-  }, [snapshots, routers]);
+  }, [snapshots, routers, buckets]);
 
   const subnets = useMemo(() => {
     const list: Array<{
@@ -465,8 +702,7 @@ export default function NetworkTelemetryDashboard() {
       total: number;
     }> = [];
     for (const snap of snapshots) {
-      const pools = snap.payloadJson?.pools || [];
-      for (const p of pools) {
+      for (const p of snap.payloadJson?.pools || []) {
         list.push({
           routerName: snap.router?.name || snap.routerId,
           name: p.name,
@@ -477,6 +713,14 @@ export default function NetworkTelemetryDashboard() {
     }
     return list;
   }, [snapshots]);
+
+  const filteredConnections = useMemo(() => {
+    return connections.filter((c) => {
+      if (hideTunnels && c.isTunnel) return false;
+      if (selectedCountry && c.countryCode !== selectedCountry) return false;
+      return true;
+    });
+  }, [connections, hideTunnels, selectedCountry]);
 
   const filteredLeases = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -490,150 +734,151 @@ export default function NetworkTelemetryDashboard() {
   }, [leases, query]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">
-            Network Telemetry &amp; NOC
-          </h1>
-          <p className="text-xs text-slate-400">
-            Persisted in PostgreSQL • Streamed live via SSE (no manual refresh)
-          </p>
+    <div className="min-h-screen bg-[#060d1b] text-slate-100 flex">
+      {/* Left Icon Rail Sidebar (mirrors reference) */}
+      <aside className="hidden md:flex w-14 flex-col items-center py-4 gap-3 bg-[#091224] border-r border-slate-800/80 shrink-0">
+        <div className="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 font-bold text-sm">
+          RN
         </div>
-
-        <div className="flex items-center gap-3">
+        {['🏠', '🗂', '🛡', '🌐', '📊', '👥', '⚙'].map((icon, i) => (
           <button
+            key={i}
             type="button"
-            onClick={() => setSearchOpen(true)}
-            className="px-3 py-2 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-300 hover:border-emerald-500"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm transition ${
+              i === 0
+                ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-200'
+            }`}
           >
-            Search IP, MAC, host...{' '}
-            <span className="ml-2 text-slate-500">Ctrl + K</span>
+            {icon}
           </button>
+        ))}
+      </aside>
 
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                streamStatus === 'LIVE'
-                  ? 'bg-emerald-400 animate-pulse'
-                  : streamStatus === 'RECONNECTING'
-                  ? 'bg-amber-400'
-                  : 'bg-slate-500'
-              }`}
-            />
-            <span>{streamStatus}</span>
-            {lastPushAt && (
-              <span className="text-slate-500">
-                • {formatTimeShort(lastPushAt)}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Active DHCP Leases</div>
-          <div className="text-2xl font-bold text-emerald-400 mt-1">
-            {kpis.activeLeases}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            of {kpis.poolTotal} pool IPs
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Lease Utilization</div>
-          <div className="text-2xl font-bold text-sky-400 mt-1">
-            {kpis.leaseUtilPct}%
-          </div>
-          <div className="w-full h-1.5 bg-slate-800 rounded-full mt-2 overflow-hidden">
-            <div
-              className="h-full bg-sky-400"
-              style={{ width: `${Math.min(100, kpis.leaseUtilPct)}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-400">DNS Cache Entries</div>
-          <div className="text-2xl font-bold text-indigo-400 mt-1">
-            {kpis.dnsQpm}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            MikroTik / DNS collector
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Blocked Queries (24h)</div>
-          <div className="text-2xl font-bold text-rose-400 mt-1">
-            {kpis.blocked24h}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            DNS / Firewall events
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Router Health</div>
-          <div className="text-2xl font-bold text-slate-100 mt-1">
-            {kpis.routersUp}/{kpis.routersTotal}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            MikroTik nodes online
-          </div>
-        </div>
-      </div>
-
-      {/* Main Grid: Chart + Subnet Utilization */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
-          <ActivityChart24h buckets={buckets} />
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-100">
-            Subnet / Pool Utilization
-          </h3>
-          {subnets.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Wala pang pool snapshot. Hintayin ang unang collector cycle.
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 p-3 md:p-5 space-y-4">
+        {/* Top Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-800/80">
+          <div>
+            <h1 className="text-lg md:text-xl font-bold tracking-tight text-slate-100">
+              SwifftNet Network Services
+            </h1>
+            <p className="text-[11px] text-slate-400">
+              Sources: <span className="text-emerald-400">● MikroTik RouterOS</span> •{' '}
+              <span className="text-sky-400">● DNS Cache</span> •{' '}
+              <span className="text-indigo-400">● Firewall Connections</span>
             </p>
-          ) : (
-            <div className="space-y-2.5 max-h-44 overflow-y-auto pr-1">
-              {subnets.map((s, idx) => (
-                <div key={`${s.routerName}-${s.name}-${idx}`} className="text-xs">
-                  <div className="flex justify-between">
-                    <span className="font-medium text-slate-200">{s.name}</span>
-                    <span className="text-slate-400">{s.total} IPs</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {s.routerName} • {s.ranges}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+          </div>
 
-      {/* Phase 4: GeoIP Connections + DNS Top Domains */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="px-3 py-1.5 text-xs bg-[#0b1528] border border-slate-700 rounded-lg text-slate-300 hover:border-sky-500 flex items-center gap-4"
+            >
+              <span>Search (IP, MAC, name, domain...)</span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-400">
+                Ctrl + K
+              </span>
+            </button>
+
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b1528] border border-slate-800 text-xs">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  streamStatus === 'LIVE'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : streamStatus === 'RECONNECTING'
+                    ? 'bg-amber-400'
+                    : 'bg-slate-500'
+                }`}
+              />
+              <span>{streamStatus}</span>
+              {lastPushAt && (
+                <span className="text-slate-500">
+                  {formatTimeShort(lastPushAt)}
+                </span>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* 6-Card Top KPI Strip */}
+        <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
+            <div className="text-[11px] text-slate-400">Active DHCP Leases</div>
+            <div className="text-2xl font-bold text-slate-100 mt-1">
+              {kpis.activeLeases}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              live from MikroTik
+            </div>
+          </div>
+
+          <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
+            <div className="text-[11px] text-slate-400">Lease Utilization</div>
+            <div className="text-2xl font-bold text-sky-400 mt-1">
+              {kpis.leaseUtilPct}%
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              {kpis.activeLeases} of {kpis.poolTotal} addresses
+            </div>
+          </div>
+
+          <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
+            <div className="text-[11px] text-slate-400">DHCP / PPP Active</div>
+            <div className="text-2xl font-bold text-emerald-400 mt-1">
+              {kpis.dhcpReqRate}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">current sample</div>
+          </div>
+
+          <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
+            <div className="text-[11px] text-slate-400">DNS Cache Entries</div>
+            <div className="text-2xl font-bold text-indigo-400 mt-1">
+              {kpis.dnsQpm}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              MikroTik DNS cache
+            </div>
+          </div>
+
+          <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
+            <div className="text-[11px] text-slate-400">Blocked Queries (24h)</div>
+            <div className="text-2xl font-bold text-rose-400 mt-1">
+              {kpis.blocked24h}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              Firewall / DNS events
+            </div>
+          </div>
+
+          <div className="bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-3.5">
+            <div className="text-[11px] text-slate-400">Network Health</div>
+            <div
+              className={`text-2xl font-bold mt-1 ${
+                kpis.routersDown > 0 ? 'text-amber-400' : 'text-emerald-400'
+              }`}
+            >
+              {kpis.routersDown > 0 ? `${kpis.routersDown} down` : 'All up'}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1">
+              {kpis.routersUp} of {kpis.routersTotal} routers up
+            </div>
+          </div>
+        </section>
+
+        {/* Middle Row: Activity Chart + Where Your Network Connects */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-5">
+            <ActivityChart buckets={buckets} />
+          </div>
+
+          <div className="xl:col-span-7 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-100">
                 Where Your Network Connects
               </h3>
-              <p className="text-xs text-slate-400">
-                GeoIP-cached outbound connections • Click country to filter
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-xs">
-              <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={hideTunnels}
@@ -642,112 +887,131 @@ export default function NetworkTelemetryDashboard() {
                 />
                 Hide VPN/Tunnels
               </label>
-              {selectedCountry && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCountry('')}
-                  className="px-2 py-1 rounded bg-slate-800 text-emerald-300 hover:bg-slate-700"
-                >
-                  {selectedCountry} ✕
-                </button>
-              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <div className="lg:col-span-6">
+                <WorldConnectionMap countries={countries} />
+              </div>
+
+              <div className="lg:col-span-6 space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {countries.map((c) => {
+                    const active = selectedCountry === c.countryCode;
+                    return (
+                      <button
+                        key={c.countryCode}
+                        type="button"
+                        onClick={() =>
+                          setSelectedCountry(active ? '' : c.countryCode)
+                        }
+                        className={`px-2 py-0.5 rounded text-[11px] border transition ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                            : 'bg-[#071020] border-slate-700 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {c.countryName} <span className="text-sky-400">{c.count}</span>
+                      </button>
+                    );
+                  })}
+                  {selectedCountry && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCountry('')}
+                      className="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-amber-300"
+                    >
+                      Clear ✕
+                    </button>
+                  )}
+                </div>
+
+                {/* FULL Firewall Connections Table (No Slice Limit) */}
+                <div className="max-h-48 overflow-auto border border-slate-800/80 rounded-lg">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-[#091224] text-slate-400 border-b border-slate-800">
+                      <tr>
+                        <th className="py-1.5 px-2">When</th>
+                        <th className="py-1.5 px-2">Source</th>
+                        <th className="py-1.5 px-2">To</th>
+                        <th className="py-1.5 px-2">Country</th>
+                        <th className="py-1.5 px-2">For</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/50">
+                      {filteredConnections.map((c, idx) => (
+                        <tr key={c.id || `${c.srcIp}-${c.dstIp}-${idx}`}>
+                          <td className="py-1.5 px-2 text-slate-500 whitespace-nowrap">
+                            {timeAgo(c.lastSeenAt)}
+                          </td>
+                          <td className="py-1.5 px-2 font-mono text-slate-300 whitespace-nowrap">
+                            {c.srcIp || '—'}
+                          </td>
+                          <td className="py-1.5 px-2 font-mono text-sky-300 whitespace-nowrap">
+                            {c.dstIp}
+                            {c.port ? `:${c.port}` : ''}
+                          </td>
+                          <td className="py-1.5 px-2 text-slate-200 whitespace-nowrap">
+                            {c.countryCode}
+                          </td>
+                          <td className="py-1.5 px-2 text-slate-300 whitespace-nowrap">
+                            {c.serviceLabel || c.protocol.toUpperCase()}
+                            {c.tcpState ? ` (${c.tcpState})` : ''}
+                            {c.isTunnel && (
+                              <span className="ml-1 px-1 rounded bg-indigo-500/20 text-indigo-300 text-[9px]">
+                                VPN
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredConnections.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="py-4 text-center text-slate-500"
+                          >
+                            Walang firewall connections pa.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="text-[10px] text-slate-500 text-right">
+                  Showing all {filteredConnections.length} firewall connections
+                </div>
+              </div>
             </div>
           </div>
+        </section>
 
-          <div className="flex flex-wrap gap-1.5">
-            {countries.map((c) => {
-              const active = selectedCountry === c.countryCode;
-              return (
-                <button
-                  key={c.countryCode}
-                  type="button"
-                  onClick={() =>
-                    setSelectedCountry(active ? '' : c.countryCode)
-                  }
-                  className={`px-2.5 py-1 rounded-md text-xs border transition ${
-                    active
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  {c.countryName} ({c.countryCode}) • {c.count}
-                </button>
-              );
-            })}
-            {countries.length === 0 && (
-              <span className="text-xs text-slate-500">
-                Wala pang GeoIP connections sa 24h window.
+        {/* Bottom-Middle Row: DNS Analytics + DHCP Lease Details + Subnet Utilization */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          {/* DNS Analytics */}
+          <div className="xl:col-span-5 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-100">
+                DNS Analytics (MikroTik Cache)
+              </h3>
+              <span className="text-[11px] text-emerald-400">
+                {topDomains.length} domains
               </span>
-            )}
-          </div>
+            </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="py-2 pr-3">Destination</th>
-                  <th className="py-2 pr-3">Country</th>
-                  <th className="py-2 pr-3">Service</th>
-                  <th className="py-2 pr-3">Router</th>
-                  <th className="py-2">Hits</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {connections.slice(0, 12).map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-2 pr-3 font-mono text-sky-300">
-                      {c.dstIp}
-                      {c.port ? `:${c.port}` : ''}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-200">
-                      {c.countryName} ({c.countryCode})
-                    </td>
-                    <td className="py-2 pr-3 text-slate-300">
-                      {c.serviceLabel || c.protocol.toUpperCase()}
-                      {c.isTunnel && (
-                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px]">
-                          VPN
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-400">
-                      {c.router?.name || '—'}
-                    </td>
-                    <td className="py-2 text-slate-300">{c.hitCount}</td>
-                  </tr>
-                ))}
-                {connections.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-4 text-center text-slate-500">
-                      Walang outbound connection records.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-100">
-            Top Queried Domains (DNS)
-          </h3>
-          {topDomains.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Walang DNS domain records pa. I-set ang ADGUARD_URL para ma-populate.
-            </p>
-          ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
-              {topDomains.slice(0, 15).map((d) => (
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1 text-xs">
+              {topDomains.map((d) => (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2"
+                  className="flex items-center justify-between gap-2 bg-[#071020] border border-slate-800/80 rounded-lg px-3 py-1.5"
                 >
                   <span className="font-mono text-slate-200 truncate">
                     {d.domain}
                   </span>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-emerald-400">{d.queryCount}</span>
+                    <span className="text-emerald-400 font-semibold">
+                      {d.queryCount}
+                    </span>
                     {d.blockedCount > 0 && (
                       <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[10px]">
                         -{d.blockedCount}
@@ -756,127 +1020,163 @@ export default function NetworkTelemetryDashboard() {
                   </div>
                 </div>
               ))}
+              {topDomains.length === 0 && (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  Wala pang DNS cache records mula sa MikroTik.
+                </p>
+              )}
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Grid: DHCP Lease Table + Service Health & Security */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-slate-100">
-              DHCP Lease Details
-            </h3>
-            <span className="text-xs text-slate-400">
-              {filteredLeases.length} records
-            </span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="py-2 pr-3">IP Address</th>
-                  <th className="py-2 pr-3">MAC Address</th>
-                  <th className="py-2 pr-3">Host / Comment</th>
-                  <th className="py-2 pr-3">Router</th>
-                  <th className="py-2">State</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filteredLeases.slice(0, 30).map((l) => (
-                  <tr key={l.id}>
-                    <td className="py-2 pr-3 font-mono text-emerald-300">
-                      {l.ipAddress}
-                    </td>
-                    <td className="py-2 pr-3 font-mono text-slate-300">
-                      {l.macAddress}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-200">
-                      {l.hostName || '—'}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-400">
-                      {l.router?.name || '—'}
-                    </td>
-                    <td className="py-2">
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[11px]">
-                        {l.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {filteredLeases.length === 0 && (
+          {/* DHCP Lease Details */}
+          <div className="xl:col-span-4 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-semibold text-slate-100">
+                DHCP Lease Details
+              </h3>
+              <span className="text-[11px] text-slate-400">
+                {filteredLeases.length} records
+              </span>
+            </div>
+            <div className="max-h-56 overflow-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="sticky top-0 bg-[#0b1528] text-slate-400 border-b border-slate-800">
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
-                      Walang DHCP lease records pa sa DB.
-                    </td>
+                    <th className="py-1.5 pr-2">IP</th>
+                    <th className="py-1.5 pr-2">MAC</th>
+                    <th className="py-1.5 pr-2">Name</th>
+                    <th className="py-1.5">State</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-800/50">
+                  {filteredLeases.map((l) => (
+                    <tr key={l.id}>
+                      <td className="py-1.5 pr-2 font-mono text-emerald-300">
+                        {l.ipAddress}
+                      </td>
+                      <td className="py-1.5 pr-2 font-mono text-slate-400">
+                        {l.macAddress}
+                      </td>
+                      <td className="py-1.5 pr-2 text-slate-200">
+                        {l.hostName || '—'}
+                      </td>
+                      <td className="py-1.5">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px]">
+                          {l.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredLeases.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-6 text-center text-slate-500"
+                      >
+                        Walang DHCP lease records pa.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
 
-        <div className="space-y-4">
-          {/* Service Health */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
+          {/* Subnet Utilization */}
+          <div className="xl:col-span-3 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-2.5">
             <h3 className="text-sm font-semibold text-slate-100">
-              Service Health
+              Subnet Utilization
             </h3>
-            {routers.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between text-xs bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2"
-              >
-                <div>
-                  <div className="font-medium text-slate-200">{r.name}</div>
-                  <div className="text-[11px] text-slate-500">{r.ipAddress}</div>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                    r.isOnline
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : 'bg-rose-500/15 text-rose-400'
-                  }`}
+            <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+              {subnets.map((s, idx) => (
+                <div
+                  key={`${s.routerName}-${s.name}-${idx}`}
+                  className="bg-[#071020] border border-slate-800/80 rounded-lg p-2.5 text-xs"
                 >
-                  {r.isOnline ? 'Online' : 'Offline'}
-                </span>
-              </div>
-            ))}
+                  <div className="flex justify-between">
+                    <span className="font-medium text-slate-200">{s.name}</span>
+                    <span className="text-sky-400">{s.total} IPs</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    {s.routerName} • {s.ranges}
+                  </div>
+                </div>
+              ))}
+              {subnets.length === 0 && (
+                <p className="text-xs text-slate-500">
+                  Wala pang pool snapshot.
+                </p>
+              )}
+            </div>
           </div>
+        </section>
 
-          {/* Security / DNS Events */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
+        {/* Bottom Row: Security + Service Health */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-7 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-2.5">
             <h3 className="text-sm font-semibold text-slate-100">
-              Recent Security Events
+              Security / Recent Events
             </h3>
             {securityEvents.length === 0 ? (
               <p className="text-xs text-slate-500">
                 Walang recorded security alerts.
               </p>
             ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
                 {securityEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="text-xs bg-slate-950/60 border border-slate-800/80 rounded-lg p-2.5"
+                    className="text-xs bg-[#071020] border border-slate-800/80 rounded-lg p-2.5"
                   >
                     <div className="flex justify-between">
                       <span className="font-semibold text-amber-300">
                         {ev.eventType}
                       </span>
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-[10px] text-slate-500">
                         {formatTimeShort(ev.detectedAt)}
                       </span>
                     </div>
-                    <div className="text-slate-300 mt-0.5">{ev.target}</div>
+                    <div className="text-slate-300 mt-0.5 truncate">
+                      {ev.target}
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </div>
+
+          <div className="xl:col-span-5 bg-[#0b1528]/90 border border-slate-700/60 rounded-xl p-4 space-y-2.5">
+            <h3 className="text-sm font-semibold text-slate-100">
+              Service Health
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {routers.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between text-xs bg-[#071020] border border-slate-800/80 rounded-lg px-3 py-2"
+                >
+                  <div className="min-w-0 pr-2">
+                    <div className="font-medium text-slate-200 truncate">
+                      {r.name}
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {r.ipAddress}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-medium shrink-0 ${
+                      r.isOnline
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}
+                  >
+                    {r.isOnline ? 'Online' : 'Offline'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Ctrl + K Search Modal */}
@@ -886,7 +1186,7 @@ export default function NetworkTelemetryDashboard() {
           onClick={() => setSearchOpen(false)}
         >
           <div
-            className="w-full max-w-xl bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-2xl"
+            className="w-full max-w-xl bg-[#0b1528] border border-slate-700 rounded-xl overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-3 border-b border-slate-800 flex items-center gap-2">
